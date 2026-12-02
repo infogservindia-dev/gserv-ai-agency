@@ -29,8 +29,18 @@ export default function EnquiryForm({ defaultService = "", compact = false }: { 
       }
       setStatus({ kind: "success", message: "Thank you! Your enquiry has been received. Our team will contact you soon to arrange your free demo." });
       e.currentTarget.reset();
-    } catch {
-      setStatus({ kind: "error", message: "Could not send your enquiry. Please check your connection and try again." });
+    } catch (err) {
+      // fetch() itself rejected (network error / connection dropped),
+      // so we do not know whether the server saved the enquiry — the
+      // first browser test saved the row even though this error showed.
+      // Tell the user that plainly and ask them not to resubmit at once:
+      // a second submit within 10 minutes is treated as a duplicate.
+      const detail = err instanceof Error && err.message ? ` (${err.name}: ${err.message})` : "";
+      console.error("GServ AI enquiry submit failed in browser", err);
+      setStatus({
+        kind: "error",
+        message: `Could not send your enquiry. Please check your connection and try again.${detail} Your enquiry may still have been received — please wait a few minutes and do not submit again right away; our team will contact you if it came through.`,
+      });
     }
   }
 
