@@ -86,3 +86,13 @@ create policy "Authenticated admins can update enquiries"
 
 -- No policy grants DELETE to anyone, and no policy grants SELECT to anon,
 -- so public visitors cannot read enquiries and nobody can delete via the API.
+
+-- 6. Table privileges (added 2 Dec 2026 — see migration 0003).
+-- Policies alone are NOT enough: tables created through the SQL Editor
+-- get no privileges for anon / authenticated / service_role by default,
+-- so every access failed with Postgres 42501 "permission denied for
+-- table enquiries" before RLS was even evaluated. Grants must match
+-- the policies above (least privilege, no DELETE for anyone).
+grant insert on public.enquiries to anon;
+grant select, update on public.enquiries to authenticated;
+grant select, insert, update on public.enquiries to service_role;
