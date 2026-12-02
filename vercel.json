@@ -1,1 +1,1 @@
-{"$schema":"https://openapi.vercel.sh/vercel.json","framework":"nextjs","regions":["bom1"]}
+{"$schema":"https://openapi.vercel.sh/vercel.json","framework":"nextjs","functions":{"app/api/admin/enquiries/[id]/route.ts":{"regions":["bom1"]},"app/api/admin/enquiries/route.ts":{"regions":["bom1"]},"app/api/admin/login/route.ts":{"regions":["bom1"]},"app/api/admin/logout/route.ts":{"regions":["bom1"]},"app/api/enquiry/route.ts":{"regions":["bom1"]}},"regions":["bom1"]}
