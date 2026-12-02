@@ -1,5 +1,10 @@
 import { NextResponse } from "next/server";
 import { BUSINESS_TYPES, SERVICE_OPTIONS } from "@/lib/data";
+import {
+  getSupabaseServiceClient,
+  isSupabaseConfigured,
+} from "@/lib/supabase";
+import { getClientIp, isRateLimited, normaliseMobile } from "@/lib/rate-limit";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 // Indian mobile: 10 digits starting 6-9, optional +91 / 91 / 0 prefix
@@ -18,8 +23,19 @@ export async function POST(request: Request) {
   }
 
   // Honeypot: bots fill this hidden field; real users never see it.
+  // Return a fake success without counting it against the rate limit.
   if (clean(body.website)) {
     return NextResponse.json({ ok: true, message: "Enquiry received." });
+  }
+
+  // Phase 2/5 — rate limiting: max 5 submissions per IP per 10 minutes.
+  // In-memory and per server instance (see src/lib/rate-limit.ts), so
+  // this is best-effort; the duplicate check below is the durable guard.
+  if (isRateLimited(getClientIp(request))) {
+    return NextResponse.json(
+      { ok: false, error: "Too many enquiries from this device. Please wait 10 minutes and try again." },
+      { status: 429 }
+    );
   }
 
   const name = clean(body.name);
@@ -52,11 +68,81 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: false, error: "Your message is too long — please keep it under 1,000 characters." }, { status: 400 });
   }
 
-  // No persistence is connected yet by design: no Supabase, no paid service,
-  // no secrets. The enquiry is validated and acknowledged here.
-  // To receive enquiries in production, connect a free form endpoint or
-  // email service (see README.md) — do not add keys to the code.
-  console.log("GServ AI enquiry received", { name, businessName, businessType, service, receivedAt: new Date().toISOString() });
+  // --- Phase 1: Supabase insert path (disabled until configured) ---
+  // If the new gserv-ai-agency Supabase project is configured (env vars
+  // set in Vercel), save the enquiry to public.enquiries. On ANY insert
+  // failure, return an error — never report success if the save failed.
+  // If env vars are absent, this block is skipped and the temporary
+  // behaviour below runs instead (validate + log + return success).
+  // This is temporary until Phase 1 is configured; do not treat a
+  // success response in that mode as proof the enquiry was stored.
+  if (isSupabaseConfigured()) {
+    try {
+      const supabase = getSupabaseServiceClient();
+
+      // Phase 2 — duplicate check: same email + same mobile within the
+      // last 10 minutes is treated as an accidental double-submit / spam
+      // and rejected with 409. Mobile is compared on its last 10 digits
+      // (stored numbers may carry a +91 / 91 / 0 prefix).
+      // NOTE: when Supabase is not configured, this check is skipped —
+      // the temporary fallback below cannot check for duplicates.
+      const tenMinutesAgo = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+      const { data: recent, error: dupError } = await supabase
+        .from("enquiries")
+        .select("id, mobile_number")
+        .ilike("email", email)
+        .gte("created_at", tenMinutesAgo);
+      if (!dupError && recent) {
+        const isDuplicate = recent.some(
+          (row) => normaliseMobile(String(row.mobile_number ?? "")) === normaliseMobile(mobile)
+        );
+        if (isDuplicate) {
+          return NextResponse.json(
+            { ok: false, error: "You have already sent an enquiry in the last few minutes. Please wait a little while before sending another." },
+            { status: 409 }
+          );
+        }
+      }
+
+      const { error } = await supabase.from("enquiries").insert({
+        customer_name: name,
+        business_name: businessName,
+        mobile_number: mobile,
+        email,
+        business_type: businessType,
+        interested_service: service,
+        message,
+        status: "New",
+      });
+      if (error) {
+        console.error("GServ AI enquiry insert failed", error.message);
+        return NextResponse.json(
+          { ok: false, error: "We could not save your enquiry. Please try again." },
+          { status: 500 }
+        );
+      }
+    } catch (err) {
+      console.error("GServ AI enquiry insert failed", err);
+      return NextResponse.json(
+        { ok: false, error: "We could not save your enquiry. Please try again." },
+        { status: 500 }
+      );
+    }
+    // --- Phase 3 (NOT wired yet) ---
+    // After the owner gives the official receiving email and approves
+    // Resend, call sendEnquiryNotification() from src/lib/email.ts here
+    // (after the insert succeeds). It returns { sent: false,
+    // reason: 'not-configured' } until RESEND_API_KEY and
+    // ENQUIRY_NOTIFY_EMAIL are both set, and a failed email must never
+    // turn this success response into an error — the enquiry is already
+    // saved at this point. Do not enable it before that approval.
+    return NextResponse.json({ ok: true, message: "Enquiry received. Our team will contact you soon." });
+  }
+
+  // Temporary fallback (no Supabase configured yet): no persistence, no
+  // paid service, no secrets. The enquiry is validated and acknowledged
+  // here, and logged to the server console only.
+  console.log("GServ AI enquiry received (not stored — Supabase not configured)", { name, businessName, businessType, service, receivedAt: new Date().toISOString() });
 
   return NextResponse.json({ ok: true, message: "Enquiry received. Our team will contact you soon." });
 }
