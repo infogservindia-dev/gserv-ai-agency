@@ -1,5 +1,16 @@
 import { redirect } from "next/navigation";
 import AdminDashboard from "@/components/AdminDashboard";
+
+/**
+ * This page reads the Supabase Auth session from cookies
+ * (getAdminSession -> createSupabaseServerClient -> cookies()), so it
+ * cannot be statically prerendered once Supabase is configured — the
+ * build failed with "uncached or runtime data during prerendering" on
+ * /admin. With Cache Components enabled (Next.js 16), `dynamic =
+ * 'force-dynamic'` is removed; `instant = false` marks this segment as
+ * allowed to block and render at request time instead.
+ */
+export const instant = false;
 import { getAdminSession } from "@/lib/admin-server";
 import type { Enquiry } from "@/lib/admin";
 import { createSupabaseServerClient, isAdminBackendConfigured } from "@/lib/supabase-server";
