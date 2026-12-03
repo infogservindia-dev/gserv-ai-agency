@@ -13,8 +13,15 @@ export default function EnquiryForm({ defaultService = "", compact = false }: { 
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    // Capture the form element BEFORE any await: React nullifies the
+    // synthetic event's currentTarget once the handler yields, so
+    // e.currentTarget.reset() after the fetch throws
+    // "TypeError: Cannot read properties of null (reading 'reset')"
+    // and the catch overwrites the success message even though the
+    // enquiry was already saved server-side.
+    const formEl = e.currentTarget;
     setStatus({ kind: "loading", message: "Sending your enquiry…" });
-    const form = new FormData(e.currentTarget);
+    const form = new FormData(formEl);
     const payload = Object.fromEntries(form.entries());
     try {
       const res = await fetch("/api/enquiry", {
@@ -28,7 +35,7 @@ export default function EnquiryForm({ defaultService = "", compact = false }: { 
         return;
       }
       setStatus({ kind: "success", message: "Thank you! Your enquiry has been received. Our team will contact you soon to arrange your free demo." });
-      e.currentTarget.reset();
+      formEl.reset();
     } catch (err) {
       // fetch() itself rejected (network error / connection dropped),
       // so we do not know whether the server saved the enquiry — the
