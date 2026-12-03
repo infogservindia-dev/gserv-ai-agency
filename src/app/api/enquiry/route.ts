@@ -5,6 +5,7 @@ import {
   isSupabaseConfigured,
 } from "@/lib/supabase";
 import { getClientIp, isRateLimited, normaliseMobile } from "@/lib/rate-limit";
+import { sendEnquiryNotification } from "@/lib/email";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 // Indian mobile: 10 digits starting 6-9, optional +91 / 91 / 0 prefix
@@ -149,14 +150,28 @@ export async function POST(request: Request) {
         { status: 500 }
       );
     }
-    // --- Phase 3 (NOT wired yet) ---
-    // After the owner gives the official receiving email and approves
-    // Resend, call sendEnquiryNotification() from src/lib/email.ts here
-    // (after the insert succeeds). It returns { sent: false,
-    // reason: 'not-configured' } until RESEND_API_KEY and
-    // ENQUIRY_NOTIFY_EMAIL are both set, and a failed email must never
-    // turn this success response into an error — the enquiry is already
-    // saved at this point. Do not enable it before that approval.
+    // --- Phase 3: Resend notification (approved by owner, free tier) ---
+    // The enquiry is already saved at this point. A failed or
+    // unconfigured email must NEVER turn this success response into an
+    // error — log the outcome and return success regardless.
+    try {
+      const emailResult = await sendEnquiryNotification({
+        customerName: name,
+        businessName: businessName,
+        mobileNumber: mobile,
+        email,
+        businessType: businessType,
+        interestedService: service,
+        message,
+      });
+      if (emailResult.sent) {
+        console.log("GServ AI enquiry email sent", { id: emailResult.id });
+      } else if (emailResult.reason !== "not-configured") {
+        console.error("GServ AI enquiry email not sent", emailResult);
+      }
+    } catch (err) {
+      console.error("GServ AI enquiry email failed", err);
+    }
     log("saved", 200);
     return NextResponse.json({ ok: true, message: "Enquiry received. Our team will contact you soon." });
   }
