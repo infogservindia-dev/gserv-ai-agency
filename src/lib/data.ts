@@ -92,6 +92,7 @@ export const SERVICES: Service[] = [
       "Customers find your services, prices and contact details in one place",
       "Works well on phones, where most customers browse",
       "Built-in enquiry form so visitors can contact you directly",
+      "Fully automated with AI integration",
     ],
   },
 ];
