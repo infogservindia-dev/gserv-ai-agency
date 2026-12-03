@@ -82,6 +82,18 @@ export const SERVICES: Service[] = [
       "Less back-and-forth to get basic details",
     ],
   },
+  {
+    slug: "website-creation",
+    title: "Website Creation for Businesses",
+    short: "A fast, mobile-friendly website for your business — built for you, ready to bring in enquiries.",
+    what: "We design and build a complete website for your business — your services, prices, photos, contact details and enquiry form — so customers can find you on Google, understand what you offer, and contact you easily. It works on phones, tablets and computers, and loads fast.",
+    benefits: [
+      "Your business looks professional online",
+      "Customers find your services, prices and contact details in one place",
+      "Works well on phones, where most customers browse",
+      "Built-in enquiry form so visitors can contact you directly",
+    ],
+  },
 ];
 
 export type Industry = {
