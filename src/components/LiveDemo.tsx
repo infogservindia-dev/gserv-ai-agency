@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { SERVICES } from "@/lib/data";
 
@@ -13,6 +13,26 @@ function DemoBadge() {
     <p className="inline-block rounded-full bg-teal/10 px-3 py-1 text-xs font-bold text-teal-700">
       Demo — simulated example
     </p>
+  );
+}
+
+function SampleBadge() {
+  return (
+    <p className="inline-block rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
+      SAMPLE DATA — fictional, for demonstration only
+    </p>
+  );
+}
+
+function ResetButton({ onReset, label = "Reset demo" }: { onReset: () => void; label?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onReset}
+      className="rounded-full border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-navy transition hover:border-electric hover:text-electric"
+    >
+      ↺ {label}
+    </button>
   );
 }
 
@@ -43,7 +63,7 @@ function CopyButton({ text }: { text: string }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 1. WhatsApp AI Automation                                           */
+/* A. AI WhatsApp Assistant                                            */
 /* ------------------------------------------------------------------ */
 
 type ChatMsg = { from: "visitor" | "ai"; text: string };
@@ -55,6 +75,8 @@ const WHATSAPP_SUGGESTIONS = [
   "How do I take admission?",
   "Where are you located?",
   "Do you have a discount?",
+  "I want to book an appointment",
+  "I want to join",
 ];
 
 function whatsappReply(q: string): string {
@@ -64,7 +86,7 @@ function whatsappReply(q: string): string {
     return "Yes — this example institute gives a 10% discount on the first batch, and a 20% discount for two students joining together. Want me to check the discount for your course?";
   if (s.includes("fee") || s.includes("price") || s.includes("cost") || s.includes("charges") || s.includes("payment") || s.includes("installment") || s.includes("emi"))
     return "Our example fee is ₹4,999 for a 3-month batch, payable in 2 instalments. Want me to book a seat for you?";
-  if (s.includes("admission") || s.includes("admit") || s.includes("join") || s.includes("enrol") || s.includes("enroll") || s.includes("register"))
+  if (s.includes("admission") || s.includes("admit") || s.includes("join") || s.includes("enrol") || s.includes("enroll") || s.includes("register") || s.includes("interested"))
     return "To take admission, just fill the enquiry form or visit the centre with your ID proof — our team will confirm your batch the same day. Shall I start your admission?";
   if (s.includes("batch") || s.includes("class") || s.includes("course") || s.includes("subject"))
     return "We have morning (8am–12pm) and evening (4pm–8pm) batches starting every Monday, for Class 10, Class 12, NEET and JEE. Which batch would you like?";
@@ -89,12 +111,31 @@ function whatsappReply(q: string): string {
   return "I can help you with fees, timings, batches, admission, location and discounts — just ask me about any of those. For anything else, I can connect you to our team. What would you like to know?";
 }
 
+const WHATSAPP_GREETING: ChatMsg = {
+  from: "ai",
+  text: "Hello! This is a demo of an AI assistant on WhatsApp. Ask me about fees, timings, batches, admission, location or discounts — or say \"I want to book an appointment\".",
+};
+
 function WhatsAppDemo() {
-  const [messages, setMessages] = useState<ChatMsg[]>([
-    { from: "ai", text: "Hello! This is a demo of an AI assistant on WhatsApp. Ask me about fees, timings, batches, admission, location or discounts." },
-  ]);
+  const [messages, setMessages] = useState<ChatMsg[]>([WHATSAPP_GREETING]);
   const [input, setInput] = useState("");
   const [typing, setTyping] = useState(false);
+  const [awaitingSlot, setAwaitingSlot] = useState(false);
+  const timers = useRef<number[]>([]);
+
+  useEffect(() => {
+    const held = timers.current;
+    return () => held.forEach((t) => window.clearTimeout(t));
+  }, []);
+
+  const reset = () => {
+    timers.current.forEach((t) => window.clearTimeout(t));
+    timers.current.length = 0;
+    setMessages([WHATSAPP_GREETING]);
+    setInput("");
+    setTyping(false);
+    setAwaitingSlot(false);
+  };
 
   const send = (text: string) => {
     const q = text.trim();
@@ -102,64 +143,94 @@ function WhatsAppDemo() {
     setMessages((m) => [...m, { from: "visitor", text: q }]);
     setInput("");
     setTyping(true);
-    setTimeout(() => {
-      setMessages((m) => [...m, { from: "ai", text: whatsappReply(q) }]);
+    const lower = q.toLowerCase();
+    let reply: string;
+    let nextAwaiting = false;
+    if (awaitingSlot && (lower.includes("morning") || lower.includes("evening"))) {
+      const slot = lower.includes("morning") ? "morning (8am–12pm)" : "evening (4pm–8pm)";
+      reply = `Done — your free trial class is booked for tomorrow, ${slot}. We will send a reminder on WhatsApp before the class. See you there! (Simulated booking.)`;
+    } else if (
+      lower.includes("book") &&
+      (lower.includes("appointment") || lower.includes("slot") || lower.includes("trial") || lower.includes("demo") || lower.includes("class"))
+    ) {
+      reply =
+        "Sure! I can book your free trial class. We have a morning slot (8am–12pm) and an evening slot (4pm–8pm) tomorrow. Which one would you like — morning or evening?";
+      nextAwaiting = true;
+    } else {
+      reply = whatsappReply(q);
+    }
+    setAwaitingSlot(nextAwaiting);
+    const t = window.setTimeout(() => {
+      setMessages((m) => [...m, { from: "ai", text: reply }]);
       setTyping(false);
-    }, 700);
+    }, 800);
+    timers.current.push(t);
   };
 
   return (
     <div>
-      <DemoBadge />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <DemoBadge />
+        <ResetButton onReset={reset} label="Reset conversation" />
+      </div>
       <p className="mt-3 text-sm leading-relaxed text-muted">
-        Type a question below, or tap a suggestion. The AI replies instantly — even outside working hours.
+        Type a question below, or tap a suggestion. The AI replies instantly — even outside working hours. Try asking
+        to book an appointment, and pick a morning or evening slot.
       </p>
-      <div className="mt-4 rounded-3xl border border-slate-200 bg-[#e7f6ec] p-4">
-        <div className="rounded-t-2xl bg-[#075e54] px-4 py-2.5 text-sm font-bold text-white">
-          WhatsApp — Example Business
-        </div>
-        <div className="flex h-64 flex-col gap-2 overflow-y-auto rounded-b-2xl bg-[#ece5dd] p-3">
+      <div className="mt-4 overflow-hidden rounded-3xl border border-slate-200 bg-[#e7f6ec] shadow-sm">
+        <div className="bg-[#075e54] px-4 py-2.5 text-sm font-bold text-white">WhatsApp — Example Business</div>
+        <div className="flex h-72 flex-col gap-2 overflow-y-auto bg-[#ece5dd] p-3" aria-live="polite">
           {messages.map((m, i) => (
             <div
               key={i}
               className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm leading-relaxed shadow-sm ${
-                m.from === "visitor" ? "self-end rounded-br-sm bg-[#dcf8c6] text-slate-800" : "self-start rounded-bl-sm bg-white text-slate-800"
+                m.from === "visitor"
+                  ? "self-end rounded-br-sm bg-[#dcf8c6] text-slate-800"
+                  : "self-start rounded-bl-sm bg-white text-slate-800"
               }`}
             >
               {m.text}
             </div>
           ))}
           {typing && (
-            <div className="self-start rounded-2xl rounded-bl-sm bg-white px-3 py-2 text-sm text-muted shadow-sm">typing…</div>
+            <div className="self-start rounded-2xl rounded-bl-sm bg-white px-3 py-2 text-sm text-muted shadow-sm">
+              <span className="inline-block animate-pulse">typing…</span>
+            </div>
           )}
         </div>
-        <div className="mt-3 flex flex-wrap gap-2">
-          {WHATSAPP_SUGGESTIONS.map((s) => (
+        <div className="border-t border-slate-200 bg-white p-3">
+          <div className="flex flex-wrap gap-2">
+            {WHATSAPP_SUGGESTIONS.map((s) => (
+              <button
+                key={s}
+                type="button"
+                onClick={() => send(s)}
+                className="rounded-full border border-teal bg-white px-3 py-1.5 text-xs font-bold text-teal-700 transition hover:bg-teal/10"
+              >
+                {s}
+              </button>
+            ))}
+          </div>
+          <div className="mt-3 flex gap-2">
+            <label htmlFor="whatsapp-input" className="sr-only">
+              Type your question
+            </label>
+            <input
+              id="whatsapp-input"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && send(input)}
+              placeholder="Type your question…"
+              className="flex-1 rounded-full border border-slate-300 bg-white px-4 py-2.5 text-sm text-navy outline-none focus:border-teal"
+            />
             <button
-              key={s}
               type="button"
-              onClick={() => send(s)}
-              className="rounded-full border border-teal bg-white px-3 py-1.5 text-xs font-bold text-teal-700 transition hover:bg-teal/10"
+              onClick={() => send(input)}
+              className="rounded-full bg-[#25d366] px-5 py-2.5 text-sm font-bold text-white transition hover:opacity-90"
             >
-              {s}
+              Send
             </button>
-          ))}
-        </div>
-        <div className="mt-3 flex gap-2">
-          <input
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && send(input)}
-            placeholder="Type your question…"
-            className="flex-1 rounded-full border border-slate-300 bg-white px-4 py-2.5 text-sm text-navy outline-none focus:border-teal"
-          />
-          <button
-            type="button"
-            onClick={() => send(input)}
-            className="rounded-full bg-[#25d366] px-5 py-2.5 text-sm font-bold text-white transition hover:opacity-90"
-          >
-            Send
-          </button>
+          </div>
         </div>
       </div>
     </div>
@@ -167,183 +238,771 @@ function WhatsAppDemo() {
 }
 
 /* ------------------------------------------------------------------ */
-/* 2. AI Lead Management                                               */
+/* B. AI Lead Generation                                               */
 /* ------------------------------------------------------------------ */
 
-type Lead = { name: string; interest: string; priority: "Hot" | "Warm" | "Cold" };
+const LEAD_NICHES = ["Coaching Institute", "Boutique", "Salon", "Clinic", "Real Estate"] as const;
+const LEAD_AUDIENCES = ["Students & parents", "Local shoppers", "Patients", "Home buyers", "Working professionals"] as const;
 
-function priorityFor(interest: string): Lead["priority"] {
-  if (interest === "Admission enquiry") return "Hot";
-  if (interest === "Just browsing") return "Cold";
-  return "Warm";
-}
-
-const PRIORITY_STYLE: Record<Lead["priority"], string> = {
-  Hot: "bg-red-100 text-red-700",
-  Warm: "bg-amber-100 text-amber-700",
-  Cold: "bg-slate-200 text-slate-600",
+type LeadStage = "New" | "Contacted" | "Qualified";
+type SampleLead = {
+  id: number;
+  name: string;
+  business: string;
+  industry: string;
+  contact: string;
+  score: number;
+  stage: LeadStage;
 };
 
-function LeadDemo() {
-  const [name, setName] = useState("");
-  const [interest, setInterest] = useState("Admission enquiry");
-  const [leads, setLeads] = useState<Lead[]>([
-    { name: "Example Student", interest: "Admission enquiry", priority: "Hot" },
-  ]);
+const LEAD_POOLS: Record<string, Array<{ name: string; business: string; industry: string }>> = {
+  "Coaching Institute": [
+    { name: "Aarav Patel", business: "Bright Minds Academy", industry: "Coaching" },
+    { name: "Riya Sharma", business: "Excel Learning Centre", industry: "Coaching" },
+    { name: "Kabir Singh", business: "Rankers Institute", industry: "Coaching" },
+    { name: "Ananya Iyer", business: "Future Scholars Hub", industry: "Coaching" },
+    { name: "Rohan Verma", business: "Success Point Classes", industry: "Coaching" },
+    { name: "Meera Nair", business: "Topper's Choice Academy", industry: "Coaching" },
+  ],
+  Boutique: [
+    { name: "Sana Sheikh", business: "Thread & Style Boutique", industry: "Fashion" },
+    { name: "Pooja Desai", business: "Elegant Stitches", industry: "Fashion" },
+    { name: "Kavya Reddy", business: "The Fashion Loft", industry: "Fashion" },
+    { name: "Nisha Gupta", business: "Style Studio", industry: "Fashion" },
+    { name: "Farah Khan", business: "Drape & Design", industry: "Fashion" },
+    { name: "Ishita Bose", business: "Weave & Wear", industry: "Fashion" },
+  ],
+  Salon: [
+    { name: "Arjun Mehta", business: "Glow & Style Salon", industry: "Beauty" },
+    { name: "Tara Kapoor", business: "Luxe Hair Studio", industry: "Beauty" },
+    { name: "Vikram Rao", business: "The Grooming Club", industry: "Beauty" },
+    { name: "Simran Kaur", business: "Blush Beauty Bar", industry: "Beauty" },
+    { name: "Aditya Jain", business: "Urban Cuts Salon", industry: "Beauty" },
+    { name: "Neha Malhotra", business: "Radiance Salon & Spa", industry: "Beauty" },
+  ],
+  Clinic: [
+    { name: "Dr. Sneha Kulkarni", business: "Care First Clinic", industry: "Healthcare" },
+    { name: "Dr. Amit Joshi", business: "Wellness Point Clinic", industry: "Healthcare" },
+    { name: "Dr. Divya Menon", business: "Healthy Life Centre", industry: "Healthcare" },
+    { name: "Dr. Rahul Khanna", business: "City Care Clinic", industry: "Healthcare" },
+    { name: "Dr. Priya Nambiar", business: "Smile Dental Care", industry: "Healthcare" },
+    { name: "Dr. Karan Shah", business: "Physio Plus Clinic", industry: "Healthcare" },
+  ],
+  "Real Estate": [
+    { name: "Suresh Agarwal", business: "Prime Properties", industry: "Real Estate" },
+    { name: "Lakshmi Venkat", business: "Dream Homes Realty", industry: "Real Estate" },
+    { name: "Mohammed Asif", business: "City Spaces Realty", industry: "Real Estate" },
+    { name: "Geeta Pillai", business: "Urban Nest Properties", industry: "Real Estate" },
+    { name: "Harish Chandra", business: "Keystone Realty", industry: "Real Estate" },
+    { name: "Zoya Ahmed", business: "Skyline Homes", industry: "Real Estate" },
+  ],
+};
+
+const CONTACT_STATUSES = ["WhatsApp", "Call", "Website form", "Instagram DM"] as const;
+const STAGE_ORDER: LeadStage[] = ["New", "Contacted", "Qualified"];
+const STAGE_STYLE: Record<LeadStage, string> = {
+  New: "bg-slate-200 text-slate-600",
+  Contacted: "bg-amber-100 text-amber-700",
+  Qualified: "bg-teal/10 text-teal-700",
+};
+
+function LeadGenDemo() {
+  const [niche, setNiche] = useState<(typeof LEAD_NICHES)[number]>("Coaching Institute");
+  const [audience, setAudience] = useState<(typeof LEAD_AUDIENCES)[number]>("Students & parents");
+  const [leads, setLeads] = useState<SampleLead[]>([]);
+  const [generation, setGeneration] = useState(0);
+  const [generating, setGenerating] = useState(false);
+  const timers = useRef<number[]>([]);
+
+  useEffect(() => {
+    const held = timers.current;
+    return () => held.forEach((t) => window.clearTimeout(t));
+  }, []);
+
+  const reset = () => {
+    timers.current.forEach((t) => window.clearTimeout(t));
+    timers.current.length = 0;
+    setLeads([]);
+    setGeneration(0);
+    setGenerating(false);
+  };
+
+  const generate = () => {
+    if (generating) return;
+    setGenerating(true);
+    const t = window.setTimeout(() => {
+      const pool = LEAD_POOLS[niche];
+      const start = (generation * 5) % pool.length;
+      const picked: SampleLead[] = Array.from({ length: 5 }, (_, i) => {
+        const p = pool[(start + i) % pool.length];
+        return {
+          id: generation * 100 + i,
+          name: p.name,
+          business: p.business,
+          industry: p.industry,
+          contact: CONTACT_STATUSES[(generation + i) % CONTACT_STATUSES.length],
+          score: 62 + ((i * 13 + generation * 7) % 36),
+          stage: "New",
+        };
+      });
+      setLeads(picked);
+      setGeneration((g) => g + 1);
+      setGenerating(false);
+    }, 900);
+    timers.current.push(t);
+  };
+
+  const advance = (id: number) => {
+    setLeads((ls) =>
+      ls.map((l) => {
+        if (l.id !== id) return l;
+        const next = STAGE_ORDER[Math.min(STAGE_ORDER.indexOf(l.stage) + 1, STAGE_ORDER.length - 1)];
+        return { ...l, stage: next };
+      })
+    );
+  };
+
+  const counts = STAGE_ORDER.map((s) => ({ stage: s, count: leads.filter((l) => l.stage === s).length }));
 
   return (
     <div>
-      <DemoBadge />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <SampleBadge />
+        <ResetButton onReset={reset} label="Reset leads" />
+      </div>
       <p className="mt-3 text-sm leading-relaxed text-muted">
-        Add a lead and see it organised automatically. Rule used here: Admission enquiry → Hot, Fee or Course enquiry → Warm, Just browsing → Cold.
+        Pick a business niche and a target audience, then generate a sample set of qualified leads. These are fictional
+        examples — no real personal information is collected or shown.
       </p>
-      <div className="mt-4 grid gap-6 md:grid-cols-2">
-        <form
-          className="rounded-3xl border border-slate-200 bg-white p-5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!name.trim()) return;
-            setLeads((l) => [{ name: name.trim(), interest, priority: priorityFor(interest) }, ...l]);
-            setName("");
-          }}
-        >
-          <label className="text-sm font-bold text-navy" htmlFor="lead-name">Lead name</label>
-          <input
-            id="lead-name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="e.g. Rahul Sharma"
-            className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
-          />
-          <label className="mt-4 block text-sm font-bold text-navy" htmlFor="lead-interest">Interested in</label>
+      <div className="mt-4 grid gap-3 sm:grid-cols-2">
+        <div>
+          <label className="text-sm font-bold text-navy" htmlFor="lead-niche">
+            Business niche
+          </label>
           <select
-            id="lead-interest"
-            value={interest}
-            onChange={(e) => setInterest(e.target.value)}
+            id="lead-niche"
+            value={niche}
+            onChange={(e) => setNiche(e.target.value as typeof niche)}
             className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
           >
-            <option>Admission enquiry</option>
-            <option>Fee enquiry</option>
-            <option>Course details</option>
-            <option>Just browsing</option>
+            {LEAD_NICHES.map((n) => (
+              <option key={n}>{n}</option>
+            ))}
           </select>
-          <button type="submit" className="mt-4 w-full rounded-full bg-electric px-5 py-2.5 text-sm font-bold text-white transition hover:bg-electric-dark">
-            Add lead
-          </button>
-        </form>
-        <div className="rounded-3xl border border-slate-200 bg-white p-5">
-          <h3 className="font-heading text-base font-bold text-navy">Your leads ({leads.length})</h3>
-          <ul className="mt-3 space-y-2">
-            {leads.map((l, i) => (
-              <li key={i} className="flex items-center justify-between gap-2 rounded-xl bg-mist px-3 py-2.5 text-sm">
+        </div>
+        <div>
+          <label className="text-sm font-bold text-navy" htmlFor="lead-audience">
+            Target audience
+          </label>
+          <select
+            id="lead-audience"
+            value={audience}
+            onChange={(e) => setAudience(e.target.value as typeof audience)}
+            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
+          >
+            {LEAD_AUDIENCES.map((a) => (
+              <option key={a}>{a}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={generate}
+        disabled={generating}
+        className="mt-4 rounded-full bg-electric px-7 py-3 text-sm font-bold text-white shadow-md transition hover:bg-electric-dark disabled:opacity-60"
+      >
+        {generating ? "Finding sample leads…" : leads.length ? "Generate another sample set" : "Generate sample leads"}
+      </button>
+
+      {leads.length > 0 && (
+        <>
+          <div className="mt-6 grid grid-cols-3 gap-3" aria-label="Lead pipeline summary">
+            {counts.map((c) => (
+              <div key={c.stage} className="rounded-2xl border border-slate-200 bg-mist px-3 py-3 text-center">
+                <p className="font-heading text-2xl font-extrabold text-navy">{c.count}</p>
+                <p className="text-xs font-bold text-muted">{c.stage}</p>
+              </div>
+            ))}
+          </div>
+          <ol className="mt-4 flex flex-wrap items-center gap-2 text-xs font-bold text-muted" aria-label="Pipeline stages">
+            {STAGE_ORDER.map((s, i) => (
+              <li key={s} className="flex items-center gap-2">
+                <span className={`rounded-full px-3 py-1 ${STAGE_STYLE[s]}`}>{s}</span>
+                {i < STAGE_ORDER.length - 1 && <span aria-hidden="true">→</span>}
+              </li>
+            ))}
+          </ol>
+          <ul className="mt-4 space-y-3">
+            {leads.map((l) => (
+              <li
+                key={l.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:shadow-md"
+              >
                 <span>
-                  <span className="font-bold text-navy">{l.name}</span>
-                  <span className="block text-xs text-muted">{l.interest}</span>
+                  <span className="block text-sm font-bold text-navy">
+                    {l.name} <span className="font-medium text-muted">— {l.business}</span>
+                  </span>
+                  <span className="mt-0.5 block text-xs text-muted">
+                    {l.industry} • {audience} • via {l.contact}
+                  </span>
                 </span>
-                <span className={`rounded-full px-2.5 py-1 text-xs font-bold ${PRIORITY_STYLE[l.priority]}`}>{l.priority}</span>
+                <span className="flex items-center gap-2">
+                  <span className="rounded-full bg-electric/10 px-3 py-1 text-xs font-bold text-electric">
+                    Score {l.score}/100
+                  </span>
+                  <span className={`rounded-full px-3 py-1 text-xs font-bold ${STAGE_STYLE[l.stage]}`}>{l.stage}</span>
+                  {l.stage !== "Qualified" && (
+                    <button
+                      type="button"
+                      onClick={() => advance(l.id)}
+                      className="rounded-full border border-teal px-3 py-1 text-xs font-bold text-teal-700 transition hover:bg-teal/10"
+                    >
+                      Advance →
+                    </button>
+                  )}
+                </span>
               </li>
             ))}
           </ul>
-        </div>
-      </div>
+        </>
+      )}
     </div>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* 3. AI Customer Support                                              */
+/* C. AI Appointment Booking                                           */
 /* ------------------------------------------------------------------ */
 
-const FAQ = [
+const BOOKING_SERVICES = ["Free demo call", "Free trial class", "Business consultation"] as const;
+const BOOKING_SLOTS = ["9:00 AM", "11:00 AM", "2:00 PM", "4:00 PM", "6:00 PM"] as const;
+
+function AppointmentDemo() {
+  const [service, setService] = useState<(typeof BOOKING_SERVICES)[number]>("Free demo call");
+  const [dates, setDates] = useState<string[]>([]);
+  const [date, setDate] = useState("");
+  const [slot, setSlot] = useState<string>("");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [error, setError] = useState("");
+  const [confirmed, setConfirmed] = useState<null | { ref: string; service: string; date: string; slot: string; name: string }>(null);
+  const [cancelled, setCancelled] = useState(false);
+
+  // Dates are generated after mount so server and client render the same first paint.
+  useEffect(() => {
+    const list: string[] = [];
+    const now = new Date();
+    for (let i = 1; i <= 7; i++) {
+      const d = new Date(now);
+      d.setDate(now.getDate() + i);
+      list.push(
+        d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })
+      );
+    }
+    setDates(list);
+    setDate(list[0]);
+  }, []);
+
+  const isSlotBooked = (dateIndex: number, slotIndex: number) => (dateIndex + slotIndex) % 4 === 0;
+
+  const reset = () => {
+    setService("Free demo call");
+    setDate(dates[0] ?? "");
+    setSlot("");
+    setName("");
+    setEmail("");
+    setError("");
+    setConfirmed(null);
+    setCancelled(false);
+  };
+
+  const confirm = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) {
+      setError("Please enter your name.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError("Please enter a valid email address.");
+      return;
+    }
+    if (!slot) {
+      setError("Please pick a time slot.");
+      return;
+    }
+    setError("");
+    setCancelled(false);
+    setConfirmed({
+      ref: `GSERV-${Math.floor(1000 + Math.random() * 9000)}`,
+      service,
+      date,
+      slot,
+      name: name.trim(),
+    });
+  };
+
+  const cancel = () => {
+    setConfirmed(null);
+    setCancelled(true);
+    setSlot("");
+  };
+
+  const dateIndex = Math.max(dates.indexOf(date), 0);
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <DemoBadge />
+        <ResetButton onReset={reset} label="Reset booking" />
+      </div>
+      <p className="mt-3 text-sm leading-relaxed text-muted">
+        Pick a service, a sample date and a free time slot, then confirm. This is a simulated booking — nothing is
+        really booked and no email is sent.
+      </p>
+
+      {confirmed ? (
+        <div className="mt-4 rounded-3xl border border-teal bg-teal/5 p-6 shadow-sm">
+          <p className="font-heading text-xl font-extrabold text-navy">✓ Booking confirmed (simulated)</p>
+          <dl className="mt-4 space-y-2 text-sm">
+            <div className="flex justify-between gap-4">
+              <dt className="font-bold text-navy">Booking reference</dt>
+              <dd className="text-muted">{confirmed.ref}</dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="font-bold text-navy">Service</dt>
+              <dd className="text-muted">{confirmed.service}</dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="font-bold text-navy">When</dt>
+              <dd className="text-muted">
+                {confirmed.date} at {confirmed.slot}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt className="font-bold text-navy">Booked for</dt>
+              <dd className="text-muted">{confirmed.name}</dd>
+            </div>
+          </dl>
+          <p className="mt-4 text-xs leading-relaxed text-muted">
+            In a real setup, a confirmation would be sent on WhatsApp and email, with a reminder before the appointment.
+          </p>
+          <div className="mt-5 flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={cancel}
+              className="rounded-full border border-red-300 bg-white px-5 py-2.5 text-sm font-bold text-red-600 transition hover:bg-red-50"
+            >
+              Cancel booking
+            </button>
+            <button
+              type="button"
+              onClick={reset}
+              className="rounded-full bg-navy px-5 py-2.5 text-sm font-bold text-white transition hover:bg-navy-dark"
+            >
+              Book another
+            </button>
+          </div>
+        </div>
+      ) : (
+        <form className="mt-4 space-y-4" onSubmit={confirm} noValidate>
+          {cancelled && (
+            <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm font-bold text-amber-800" role="status">
+              Booking cancelled (simulated). You can book a new slot below.
+            </p>
+          )}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="text-sm font-bold text-navy" htmlFor="booking-service">
+                Service
+              </label>
+              <select
+                id="booking-service"
+                value={service}
+                onChange={(e) => setService(e.target.value as typeof service)}
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
+              >
+                {BOOKING_SERVICES.map((s) => (
+                  <option key={s}>{s}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="text-sm font-bold text-navy" htmlFor="booking-date">
+                Date
+              </label>
+              <select
+                id="booking-date"
+                value={date}
+                onChange={(e) => {
+                  setDate(e.target.value);
+                  setSlot("");
+                }}
+                className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
+              >
+                {dates.map((d) => (
+                  <option key={d}>{d}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <fieldset>
+            <legend className="text-sm font-bold text-navy">Available time slots</legend>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {BOOKING_SLOTS.map((s, i) => {
+                const booked = isSlotBooked(dateIndex, i);
+                return (
+                  <button
+                    key={s}
+                    type="button"
+                    disabled={booked}
+                    aria-pressed={slot === s}
+                    onClick={() => setSlot(s)}
+                    className={`rounded-full px-4 py-2 text-sm font-bold transition ${
+                      booked
+                        ? "cursor-not-allowed bg-slate-100 text-slate-400 line-through"
+                        : slot === s
+                          ? "bg-electric text-white shadow-md"
+                          : "border border-slate-300 bg-white text-navy hover:border-electric hover:text-electric"
+                    }`}
+                  >
+                    {s}
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div>
+              <label className="text-sm font-bold text-navy" htmlFor="booking-name">
+                Your name *
+              </label>
+              <input
+                id="booking-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="e.g. Priya Verma"
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
+              />
+            </div>
+            <div>
+              <label className="text-sm font-bold text-navy" htmlFor="booking-email">
+                Your email *
+              </label>
+              <input
+                id="booking-email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="e.g. priya@example.com"
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
+              />
+            </div>
+          </div>
+          {error && (
+            <p className="text-sm font-bold text-red-600" role="alert">
+              {error}
+            </p>
+          )}
+          <button
+            type="submit"
+            className="w-full rounded-full bg-electric px-7 py-3 text-sm font-bold text-white shadow-md transition hover:bg-electric-dark sm:w-auto"
+          >
+            Confirm booking (simulated)
+          </button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* D. AI Customer Support                                              */
+/* ------------------------------------------------------------------ */
+
+const SUPPORT_FAQ = [
   { q: "What are your fees?", a: "Example answer: our course fee is ₹4,999 for a 3-month batch. A real setup answers with your actual fees." },
   { q: "What are your timings?", a: "Example answer: classes run 8am–12pm and 4pm–8pm, Monday to Saturday. A real setup answers with your real timings." },
   { q: "How do I take admission?", a: "Example answer: fill the enquiry form, visit the centre with your documents, and our team will confirm your batch. A real setup would follow your actual admission steps." },
   { q: "Where are you located?", a: "Example answer: we are located in the city centre, near the main market. A real setup answers with your real address and directions." },
+  { q: "Do you offer refunds?", a: "Example answer: fees are refundable within 7 days of joining if no classes were attended. A real setup answers with your actual refund policy." },
+  { q: "I have a technical issue", a: "Example answer: please restart the app and check your internet connection. If the problem continues, raise a ticket below and our team will help you." },
 ];
+
+type TicketStatus = "Open" | "Escalated — a team member will call you" | "Resolved";
 
 function SupportDemo() {
   const [open, setOpen] = useState(0);
+  const [issue, setIssue] = useState("");
+  const [ticket, setTicket] = useState<null | { id: string; issue: string; status: TicketStatus }>(null);
+  const [error, setError] = useState("");
+
+  const reset = () => {
+    setOpen(0);
+    setIssue("");
+    setTicket(null);
+    setError("");
+  };
+
+  const createTicket = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!issue.trim()) {
+      setError("Please describe your issue first.");
+      return;
+    }
+    setError("");
+    setTicket({
+      id: `GSERV-TKT-${Math.floor(1000 + Math.random() * 9000)}`,
+      issue: issue.trim(),
+      status: "Open",
+    });
+  };
+
   return (
     <div>
-      <DemoBadge />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <DemoBadge />
+        <ResetButton onReset={reset} label="Reset support demo" />
+      </div>
       <p className="mt-3 text-sm leading-relaxed text-muted">
-        Tap a question — the AI support assistant answers instantly from your FAQs, and passes anything unusual to a person.
+        Tap a question — the AI support assistant answers instantly from your FAQs. Anything unusual becomes a ticket
+        and can be passed to a person.
       </p>
-      <div className="mt-4 grid gap-3 sm:grid-cols-2">
-        {FAQ.map((f, i) => (
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        {SUPPORT_FAQ.map((f, i) => (
           <button
             key={f.q}
             type="button"
             onClick={() => setOpen(i)}
+            aria-pressed={open === i}
             className={`rounded-2xl border px-4 py-3 text-left text-sm font-bold transition ${
-              open === i ? "border-electric bg-electric/5 text-electric" : "border-slate-200 bg-white text-navy hover:border-electric"
+              open === i
+                ? "border-electric bg-electric/5 text-electric shadow-sm"
+                : "border-slate-200 bg-white text-navy hover:border-electric hover:shadow-sm"
             }`}
           >
             {f.q}
           </button>
         ))}
       </div>
-      <div className="mt-4 rounded-3xl border border-slate-200 bg-white p-5">
-        <p className="text-sm font-bold text-navy">{FAQ[open].q}</p>
-        <p className="mt-2 text-sm leading-relaxed text-muted">{FAQ[open].a}</p>
+      <div className="mt-4 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+        <p className="text-sm font-bold text-navy">{SUPPORT_FAQ[open].q}</p>
+        <p className="mt-2 text-sm leading-relaxed text-muted">{SUPPORT_FAQ[open].a}</p>
+      </div>
+
+      <div className="mt-6 rounded-3xl border border-slate-200 bg-mist p-5">
+        <h3 className="font-heading text-base font-bold text-navy">Raise a support ticket (simulated)</h3>
+        {ticket ? (
+          <div className="mt-3 rounded-2xl border border-teal bg-white p-4">
+            <dl className="space-y-2 text-sm">
+              <div className="flex flex-wrap justify-between gap-2">
+                <dt className="font-bold text-navy">Ticket ID</dt>
+                <dd className="text-muted">{ticket.id}</dd>
+              </div>
+              <div className="flex flex-wrap justify-between gap-2">
+                <dt className="font-bold text-navy">Issue</dt>
+                <dd className="text-muted">{ticket.issue}</dd>
+              </div>
+              <div className="flex flex-wrap justify-between gap-2">
+                <dt className="font-bold text-navy">Status</dt>
+                <dd className="font-bold text-teal-700">{ticket.status}</dd>
+              </div>
+            </dl>
+            <div className="mt-4 flex flex-wrap gap-3">
+              {ticket.status === "Open" && (
+                <button
+                  type="button"
+                  onClick={() => setTicket({ ...ticket, status: "Escalated — a team member will call you" })}
+                  className="rounded-full bg-amber-500 px-5 py-2.5 text-sm font-bold text-white transition hover:opacity-90"
+                >
+                  Escalate to a human
+                </button>
+              )}
+              {ticket.status !== "Resolved" && (
+                <button
+                  type="button"
+                  onClick={() => setTicket({ ...ticket, status: "Resolved" })}
+                  className="rounded-full bg-teal px-5 py-2.5 text-sm font-bold text-white transition hover:opacity-90"
+                >
+                  Mark as resolved
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setTicket(null);
+                  setIssue("");
+                }}
+                className="rounded-full border border-slate-300 bg-white px-5 py-2.5 text-sm font-bold text-navy transition hover:border-electric hover:text-electric"
+              >
+                Raise another ticket
+              </button>
+            </div>
+          </div>
+        ) : (
+          <form className="mt-3 flex flex-col gap-3 sm:flex-row" onSubmit={createTicket}>
+            <label htmlFor="support-issue" className="sr-only">
+              Describe your issue
+            </label>
+            <input
+              id="support-issue"
+              value={issue}
+              onChange={(e) => setIssue(e.target.value)}
+              placeholder="e.g. I cannot log in to my account"
+              className="flex-1 rounded-full border border-slate-300 bg-white px-4 py-2.5 text-sm text-navy outline-none focus:border-teal"
+            />
+            <button
+              type="submit"
+              className="rounded-full bg-electric px-6 py-2.5 text-sm font-bold text-white transition hover:bg-electric-dark"
+            >
+              Create ticket
+            </button>
+          </form>
+        )}
+        {error && (
+          <p className="mt-2 text-sm font-bold text-red-600" role="alert">
+            {error}
+          </p>
+        )}
       </div>
     </div>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* 4. Social Media Marketing Automation                                */
+/* E. AI Social Media Automation                                       */
 /* ------------------------------------------------------------------ */
 
-const SOCIAL_BUSINESSES = ["Coaching Institute", "Boutique", "Salon"] as const;
+const SOCIAL_CATEGORIES = ["Coaching Institute", "Boutique", "Salon", "Clinic"] as const;
+const SOCIAL_PLATFORMS = ["Instagram", "Facebook", "LinkedIn"] as const;
 const SOCIAL_OCCASIONS = ["New batch starting", "Diwali offer", "Weekend offer", "Festival sale"] as const;
 
+function socialCaption(
+  category: (typeof SOCIAL_CATEGORIES)[number],
+  platform: (typeof SOCIAL_PLATFORMS)[number],
+  occasion: (typeof SOCIAL_OCCASIONS)[number]
+): { caption: string; hashtags: string } {
+  const base: Record<(typeof SOCIAL_CATEGORIES)[number], { text: string; tags: string }> = {
+    "Coaching Institute": {
+      text: `${occasion} at our institute! New batches, expert teachers and small classes. Limited seats — DM us "ADMISSION" to book your seat today!`,
+      tags: "#CoachingInstitute #NewBatch #AdmissionsOpen #LearnWithUs #ExamPreparation",
+    },
+    Boutique: {
+      text: `${occasion} at our boutique! Fresh designs, handpicked fabrics and styles for every occasion. Visit us or DM to order!`,
+      tags: "#Boutique #NewCollection #Fashion #IndianWear #ShopLocal",
+    },
+    Salon: {
+      text: `${occasion} at our salon! Expert stylists, premium products and a relaxing experience. Book your slot today — DM us!`,
+      tags: "#Salon #HairCare #BeautySalon #SelfCare #BookNow",
+    },
+    Clinic: {
+      text: `${occasion} at our clinic! Trusted care, experienced doctors and easy appointments. Call or DM to book your visit today!`,
+      tags: "#Clinic #HealthCare #Wellness #BookAppointment #HealthyLiving",
+    },
+  };
+  const b = base[category];
+  if (platform === "Instagram")
+    return { caption: `🎓 ${b.text}`, hashtags: b.tags };
+  if (platform === "Facebook")
+    return { caption: b.text, hashtags: b.tags };
+  return {
+    caption: `We are pleased to share: ${occasion.toLowerCase()} at our ${category.toLowerCase()}. Quality, consistency and care — that is what our customers expect from us. Get in touch to know more.`,
+    hashtags: b.tags,
+  };
+}
+
 function SocialDemo() {
-  const [business, setBusiness] = useState<(typeof SOCIAL_BUSINESSES)[number]>("Coaching Institute");
+  const [category, setCategory] = useState<(typeof SOCIAL_CATEGORIES)[number]>("Coaching Institute");
+  const [platform, setPlatform] = useState<(typeof SOCIAL_PLATFORMS)[number]>("Instagram");
   const [occasion, setOccasion] = useState<(typeof SOCIAL_OCCASIONS)[number]>("New batch starting");
+  const [generated, setGenerated] = useState(false);
+  const [scheduled, setScheduled] = useState(false);
+  const timers = useRef<number[]>([]);
 
-  const caption =
-    business === "Coaching Institute"
-      ? `🎓 ${occasion} at our institute! New batches, expert teachers and small classes. Limited seats — DM us "ADMISSION" to book your seat today!`
-      : business === "Boutique"
-        ? `✨ ${occasion} at our boutique! Fresh designs, handpicked fabrics and styles for every occasion. Visit us or DM to order!`
-        : `💇 ${occasion} at our salon! Expert stylists, premium products and a relaxing experience. Book your slot today — DM us!`;
-  const hashtags =
-    business === "Coaching Institute"
-      ? "#CoachingInstitute #NewBatch #AdmissionsOpen #LearnWithUs #ExamPreparation"
-      : business === "Boutique"
-        ? "#Boutique #NewCollection #Fashion #IndianWear #ShopLocal"
-        : "#Salon #HairCare #BeautySalon #SelfCare #BookNow";
+  useEffect(() => {
+    const held = timers.current;
+    return () => held.forEach((t) => window.clearTimeout(t));
+  }, []);
 
+  const reset = () => {
+    timers.current.forEach((t) => window.clearTimeout(t));
+    timers.current.length = 0;
+    setGenerated(false);
+    setScheduled(false);
+  };
+
+  const generate = () => {
+    setGenerated(false);
+    setScheduled(false);
+    const t = window.setTimeout(() => setGenerated(true), 700);
+    timers.current.push(t);
+  };
+
+  const { caption, hashtags } = socialCaption(category, platform, occasion);
   const full = `${caption}\n\n${hashtags}`;
 
   return (
     <div>
-      <DemoBadge />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <DemoBadge />
+        <ResetButton onReset={reset} label="Reset social demo" />
+      </div>
       <p className="mt-3 text-sm leading-relaxed text-muted">
-        Pick your business and an occasion — a ready sample post is written for you. In a real setup, posts like this are planned and scheduled automatically.
+        Pick a business, a platform and an occasion — the AI writes a ready sample post in that platform&apos;s style.
+        Nothing is published anywhere.
       </p>
-      <div className="mt-4 flex flex-wrap gap-3">
+      <div className="mt-4 grid gap-3 sm:grid-cols-3">
         <div>
-          <label className="text-sm font-bold text-navy" htmlFor="social-business">Business type</label>
+          <label className="text-sm font-bold text-navy" htmlFor="social-category">
+            Business category
+          </label>
           <select
-            id="social-business"
-            value={business}
-            onChange={(e) => setBusiness(e.target.value as typeof business)}
-            className="mt-1 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
+            id="social-category"
+            value={category}
+            onChange={(e) => {
+              setCategory(e.target.value as typeof category);
+              setGenerated(false);
+              setScheduled(false);
+            }}
+            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
           >
-            {SOCIAL_BUSINESSES.map((b) => (
-              <option key={b}>{b}</option>
+            {SOCIAL_CATEGORIES.map((c) => (
+              <option key={c}>{c}</option>
             ))}
           </select>
         </div>
         <div>
-          <label className="text-sm font-bold text-navy" htmlFor="social-occasion">Occasion / offer</label>
+          <label className="text-sm font-bold text-navy" htmlFor="social-platform">
+            Platform
+          </label>
+          <select
+            id="social-platform"
+            value={platform}
+            onChange={(e) => {
+              setPlatform(e.target.value as typeof platform);
+              setGenerated(false);
+              setScheduled(false);
+            }}
+            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
+          >
+            {SOCIAL_PLATFORMS.map((p) => (
+              <option key={p}>{p}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="text-sm font-bold text-navy" htmlFor="social-occasion">
+            Occasion / offer
+          </label>
           <select
             id="social-occasion"
             value={occasion}
-            onChange={(e) => setOccasion(e.target.value as typeof occasion)}
-            className="mt-1 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
+            onChange={(e) => {
+              setOccasion(e.target.value as typeof occasion);
+              setGenerated(false);
+              setScheduled(false);
+            }}
+            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
           >
             {SOCIAL_OCCASIONS.map((o) => (
               <option key={o}>{o}</option>
@@ -351,59 +1010,360 @@ function SocialDemo() {
           </select>
         </div>
       </div>
-      <div className="mt-4 rounded-3xl border border-slate-200 bg-white p-5">
-        <p className="text-sm leading-relaxed whitespace-pre-line text-navy">{caption}</p>
-        <p className="mt-3 text-sm font-bold text-electric">{hashtags}</p>
-        <div className="mt-4">
-          <CopyButton text={full} />
+      <button
+        type="button"
+        onClick={generate}
+        className="mt-4 rounded-full bg-electric px-7 py-3 text-sm font-bold text-white shadow-md transition hover:bg-electric-dark"
+      >
+        Generate sample post
+      </button>
+
+      {generated && (
+        <div className="mt-5 grid gap-5 lg:grid-cols-2">
+          <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+            <p className="text-sm font-bold text-navy">Generated caption</p>
+            <p className="mt-2 text-sm leading-relaxed whitespace-pre-line text-navy">{caption}</p>
+            <p className="mt-3 text-sm font-bold text-electric">{hashtags}</p>
+            <div className="mt-4 flex flex-wrap gap-3">
+              <CopyButton text={full} />
+              <button
+                type="button"
+                onClick={() => setScheduled(true)}
+                disabled={scheduled}
+                className="rounded-full bg-teal px-5 py-2 text-xs font-bold text-white transition hover:opacity-90 disabled:opacity-60"
+              >
+                {scheduled ? "✓ Scheduled" : "Schedule post (simulated)"}
+              </button>
+            </div>
+            {scheduled && (
+              <p className="mt-3 rounded-2xl bg-teal/10 px-4 py-3 text-sm font-bold text-teal-700" role="status">
+                ✓ Post scheduled for tomorrow, 10:00 AM (simulated — nothing was published).
+              </p>
+            )}
+          </div>
+          <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+            <div className="flex items-center gap-3 border-b border-slate-100 px-5 py-3">
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br from-electric to-teal text-sm font-bold text-white">
+                {category.charAt(0)}
+              </span>
+              <span>
+                <span className="block text-sm font-bold text-navy">Example {category}</span>
+                <span className="block text-xs text-muted">{platform} • Mock preview</span>
+              </span>
+            </div>
+            <div className="flex h-36 items-center justify-center bg-gradient-to-br from-electric/15 via-mist to-teal/15 px-5">
+              <p className="text-center font-heading text-lg font-extrabold text-navy">{occasion}</p>
+            </div>
+            <div className="p-5">
+              <p className="text-sm leading-relaxed text-navy">
+                <span className="font-bold">example_business</span> {caption}
+              </p>
+              <p className="mt-2 text-sm font-bold text-electric">{hashtags}</p>
+              <p className="mt-3 text-xs text-muted">Mock publishing preview — this post was not published.</p>
+            </div>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* 5. Business Workflow Automation                                     */
+/* F. AI Email Automation                                              */
 /* ------------------------------------------------------------------ */
 
-const WORKFLOW_STEPS = [
-  { title: "Enquiry received", text: "A new enquiry from your website is captured automatically." },
-  { title: "Auto-reply sent", text: "The customer gets an instant reply with timings and next steps." },
-  { title: "Reminder scheduled", text: "Your team gets a reminder to follow up tomorrow morning." },
-];
+const EMAIL_SCENARIOS = [
+  "New enquiry reply",
+  "Appointment confirmation",
+  "Follow-up after no reply",
+  "Price quote",
+] as const;
+
+function emailDraft(scenario: (typeof EMAIL_SCENARIOS)[number]): { subject: string; body: string } {
+  switch (scenario) {
+    case "New enquiry reply":
+      return {
+        subject: "Thanks for your enquiry — here are the details you asked for",
+        body: `Hi there,
+
+Thank you for your enquiry with Example Coaching Institute.
+
+Our course fee is ₹4,999 for a 3-month batch, and classes run 8am–12pm and 4pm–8pm, Monday to Saturday. New batches start every Monday.
+
+If you would like to visit the centre or book a free trial class, just reply to this email and we will arrange it.
+
+Warm regards,
+Team Example Coaching Institute`,
+      };
+    case "Appointment confirmation":
+      return {
+        subject: "Your appointment is confirmed — see you tomorrow",
+        body: `Hi there,
+
+Your free trial class is confirmed for tomorrow, 10:00 AM, at Example Coaching Institute, city centre near the main market.
+
+Please arrive 10 minutes early and bring a notebook. If you need to reschedule, reply to this email or call us on 98765 43210.
+
+We look forward to seeing you!
+
+Warm regards,
+Team Example Coaching Institute`,
+      };
+    case "Follow-up after no reply":
+      return {
+        subject: "Still thinking about joining? Here is a quick reminder",
+        body: `Hi there,
+
+We noticed you enquired about our courses a few days ago and wanted to check in.
+
+Seats in the Monday batch are filling fast, and this week we are offering a 10% discount on the first batch. If you have any questions about fees, timings or batches, just reply — we are happy to help.
+
+Warm regards,
+Team Example Coaching Institute`,
+      };
+    case "Price quote":
+      return {
+        subject: "Your price quote — 3-month batch at Example Coaching Institute",
+        body: `Hi there,
+
+Thank you for asking about our prices. Here is your quote:
+
+• 3-month batch: ₹4,999
+• Payable in 2 instalments
+• Includes study material and weekly tests
+• 10% discount on the first batch this week
+
+If you would like to join, reply to this email and we will confirm your batch the same day.
+
+Warm regards,
+Team Example Coaching Institute`,
+      };
+  }
+}
+
+function EmailDemo() {
+  const [scenario, setScenario] = useState<(typeof EMAIL_SCENARIOS)[number]>("New enquiry reply");
+  const [draft, setDraft] = useState<null | { subject: string; body: string }>(null);
+  const [sent, setSent] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const timers = useRef<number[]>([]);
+
+  useEffect(() => {
+    const held = timers.current;
+    return () => held.forEach((t) => window.clearTimeout(t));
+  }, []);
+
+  const reset = () => {
+    timers.current.forEach((t) => window.clearTimeout(t));
+    timers.current.length = 0;
+    setDraft(null);
+    setSent(false);
+    setGenerating(false);
+  };
+
+  const generate = () => {
+    setDraft(null);
+    setSent(false);
+    setGenerating(true);
+    const t = window.setTimeout(() => {
+      setDraft(emailDraft(scenario));
+      setGenerating(false);
+    }, 700);
+    timers.current.push(t);
+  };
+
+  return (
+    <div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <DemoBadge />
+        <ResetButton onReset={reset} label="Reset email demo" />
+      </div>
+      <p className="mt-3 text-sm leading-relaxed text-muted">
+        Choose a sample email scenario — the AI drafts a professional reply for you to review, approve and send. No
+        real email is ever sent from this demo.
+      </p>
+      <div className="mt-4 flex flex-col gap-3 sm:flex-row">
+        <div className="flex-1">
+          <label className="text-sm font-bold text-navy" htmlFor="email-scenario">
+            Email scenario
+          </label>
+          <select
+            id="email-scenario"
+            value={scenario}
+            onChange={(e) => {
+              setScenario(e.target.value as typeof scenario);
+              setDraft(null);
+              setSent(false);
+            }}
+            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
+          >
+            {EMAIL_SCENARIOS.map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+        </div>
+        <button
+          type="button"
+          onClick={generate}
+          disabled={generating}
+          className="rounded-full bg-electric px-7 py-3 text-sm font-bold text-white shadow-md transition hover:bg-electric-dark disabled:opacity-60 sm:mt-6"
+        >
+          {generating ? "Drafting…" : "Generate email"}
+        </button>
+      </div>
+
+      {draft && (
+        <div className="mt-5 overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
+          <div className="border-b border-slate-100 bg-mist px-5 py-3">
+            <p className="text-xs font-bold tracking-wide text-muted uppercase">Subject</p>
+            <p className="mt-0.5 text-sm font-bold text-navy">{draft.subject}</p>
+          </div>
+          <div className="p-5">
+            <p className="text-sm leading-relaxed whitespace-pre-line text-navy">{draft.body}</p>
+          </div>
+          <div className="flex flex-wrap gap-3 border-t border-slate-100 px-5 py-4">
+            <CopyButton text={`Subject: ${draft.subject}\n\n${draft.body}`} />
+            <button
+              type="button"
+              onClick={() => setSent(true)}
+              disabled={sent}
+              className="rounded-full bg-teal px-5 py-2 text-xs font-bold text-white transition hover:opacity-90 disabled:opacity-60"
+            >
+              {sent ? "✓ Sent (simulated)" : "Approve & send (simulated)"}
+            </button>
+          </div>
+          {sent && (
+            <p className="border-t border-slate-100 bg-teal/5 px-5 py-4 text-sm font-bold text-teal-700" role="status">
+              ✓ Email approved and sent (simulated). No real email was sent — this is a demonstration of the workflow.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* G. AI Business Workflow Automation                                  */
+/* ------------------------------------------------------------------ */
+
+const WORKFLOW_TRIGGERS = ["New enquiry received", "New lead added", "Appointment booked", "Website form submitted"] as const;
+const WORKFLOW_ACTIONS = [
+  "Send WhatsApp reply",
+  "Send email reply",
+  "Create lead in pipeline",
+  "Schedule follow-up reminder",
+] as const;
 
 function WorkflowDemo() {
+  const [trigger, setTrigger] = useState<(typeof WORKFLOW_TRIGGERS)[number]>("New enquiry received");
+  const [action, setAction] = useState<(typeof WORKFLOW_ACTIONS)[number]>("Send WhatsApp reply");
   const [step, setStep] = useState(0);
   const [running, setRunning] = useState(false);
+  const timers = useRef<number[]>([]);
+
+  useEffect(() => {
+    const held = timers.current;
+    return () => held.forEach((t) => window.clearTimeout(t));
+  }, []);
+
+  const reset = () => {
+    timers.current.forEach((t) => window.clearTimeout(t));
+    timers.current.length = 0;
+    setStep(0);
+    setRunning(false);
+  };
+
+  const steps = [
+    { title: "Trigger fired", text: `"${trigger}" — the workflow starts automatically.` },
+    { title: "Details collected", text: "The customer's name, contact and question are gathered into one record." },
+    { title: `Action: ${action}`, text: "The chosen action runs using your business details — no manual work." },
+    { title: "Logged & done", text: "The workflow is logged, so your team can see exactly what happened." },
+  ];
 
   const run = () => {
     if (running) return;
+    reset();
     setRunning(true);
-    setStep(0);
-    WORKFLOW_STEPS.forEach((_, i) => {
-      setTimeout(() => {
-        setStep(i + 1);
-        if (i === WORKFLOW_STEPS.length - 1) setRunning(false);
-      }, 900 * (i + 1));
+    steps.forEach((_, i) => {
+      const t = window.setTimeout(
+        () => {
+          setStep(i + 1);
+          if (i === steps.length - 1) setRunning(false);
+        },
+        900 * (i + 1)
+      );
+      timers.current.push(t);
     });
   };
 
   return (
     <div>
-      <DemoBadge />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <DemoBadge />
+        <ResetButton onReset={reset} label="Reset workflow" />
+      </div>
       <p className="mt-3 text-sm leading-relaxed text-muted">
-        One click runs the whole workflow — no copy-paste, no missed follow-up. This is what happens every time a new enquiry arrives.
+        Connect a trigger to an action — when the trigger happens, the action runs by itself. This is what happens
+        every time a new enquiry arrives.
       </p>
+      <div className="mt-4 grid items-stretch gap-3 md:grid-cols-[1fr_auto_1fr]">
+        <div className="rounded-3xl border border-electric/40 bg-electric/5 p-5 shadow-sm">
+          <p className="text-xs font-bold tracking-wide text-electric uppercase">When this happens</p>
+          <label className="mt-2 block text-sm font-bold text-navy" htmlFor="workflow-trigger">
+            Trigger
+          </label>
+          <select
+            id="workflow-trigger"
+            value={trigger}
+            onChange={(e) => {
+              setTrigger(e.target.value as typeof trigger);
+              reset();
+            }}
+            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
+          >
+            {WORKFLOW_TRIGGERS.map((t) => (
+              <option key={t}>{t}</option>
+            ))}
+          </select>
+          <p className="mt-2 text-sm text-muted">{trigger}</p>
+        </div>
+        <div className="flex items-center justify-center" aria-hidden="true">
+          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-gradient-to-r from-electric to-teal text-lg font-bold text-white shadow-md">
+            →
+          </span>
+        </div>
+        <div className="rounded-3xl border border-teal/40 bg-teal/5 p-5 shadow-sm">
+          <p className="text-xs font-bold tracking-wide text-teal-700 uppercase">Do this automatically</p>
+          <label className="mt-2 block text-sm font-bold text-navy" htmlFor="workflow-action">
+            Action
+          </label>
+          <select
+            id="workflow-action"
+            value={action}
+            onChange={(e) => {
+              setAction(e.target.value as typeof action);
+              reset();
+            }}
+            className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
+          >
+            {WORKFLOW_ACTIONS.map((a) => (
+              <option key={a}>{a}</option>
+            ))}
+          </select>
+          <p className="mt-2 text-sm text-muted">{action}</p>
+        </div>
+      </div>
       <button
         type="button"
         onClick={run}
         disabled={running}
-        className="mt-4 rounded-full bg-electric px-7 py-3 text-sm font-bold text-white transition hover:bg-electric-dark disabled:opacity-60"
+        className="mt-4 rounded-full bg-electric px-7 py-3 text-sm font-bold text-white shadow-md transition hover:bg-electric-dark disabled:opacity-60"
       >
-        {running ? "Running…" : step === WORKFLOW_STEPS.length ? "Run demo workflow again" : "Run demo workflow"}
+        {running ? "Running workflow…" : step === steps.length ? "Run workflow again" : "Run workflow"}
       </button>
       <ol className="mt-6 space-y-3">
-        {WORKFLOW_STEPS.map((s, i) => {
+        {steps.map((s, i) => {
           const done = step > i;
           const active = running && step === i;
           return (
@@ -430,9 +1390,9 @@ function WorkflowDemo() {
           );
         })}
       </ol>
-      {step === WORKFLOW_STEPS.length && (
-        <p className="mt-4 rounded-2xl bg-teal/10 px-4 py-3 text-sm font-bold text-teal-700">
-          ✓ Workflow complete — enquiry handled, customer replied, follow-up scheduled.
+      {step === steps.length && (
+        <p className="mt-4 rounded-2xl bg-teal/10 px-4 py-3 text-sm font-bold text-teal-700" role="status">
+          ✓ Workflow complete (simulated) — {trigger.toLowerCase()} → {action.toLowerCase()}. No real message was sent.
         </p>
       )}
     </div>
@@ -440,244 +1400,143 @@ function WorkflowDemo() {
 }
 
 /* ------------------------------------------------------------------ */
-/* 6. Website Enquiry Automation                                       */
+/* Module registry + main component                                    */
 /* ------------------------------------------------------------------ */
 
-function EnquiryAutomationDemo() {
-  const [name, setName] = useState("");
-  const [question, setQuestion] = useState("");
-  const [sent, setSent] = useState(false);
+type DemoModule = {
+  key: string;
+  title: string;
+  short: string;
+  render: () => React.ReactNode;
+};
 
-  return (
-    <div>
-      <DemoBadge />
-      <p className="mt-3 text-sm leading-relaxed text-muted">
-        Fill this mini enquiry form — see the instant auto-reply a visitor would receive, even at 11 pm. Nothing is saved or emailed from this demo.
-      </p>
-      <form
-        className="mt-4 rounded-3xl border border-slate-200 bg-white p-5"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!name.trim() || !question.trim()) return;
-          setSent(true);
-        }}
-      >
-        <label className="text-sm font-bold text-navy" htmlFor="mini-name">Your name</label>
-        <input
-          id="mini-name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="e.g. Priya Verma"
-          className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
-        />
-        <label className="mt-4 block text-sm font-bold text-navy" htmlFor="mini-question">Your question</label>
-        <input
-          id="mini-question"
-          value={question}
-          onChange={(e) => setQuestion(e.target.value)}
-          placeholder="e.g. What are the batch timings?"
-          className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
-        />
-        <button type="submit" className="mt-4 w-full rounded-full bg-electric px-5 py-2.5 text-sm font-bold text-white transition hover:bg-electric-dark">
-          Send enquiry
-        </button>
-      </form>
-      {sent && (
-        <div className="mt-4 rounded-3xl border border-teal bg-teal/5 p-5">
-          <p className="text-sm font-bold text-navy">Instant auto-reply the visitor would receive:</p>
-          <p className="mt-2 text-sm leading-relaxed text-muted">
-            Hi {name.trim()}, thanks for your enquiry! We received your question — “{question.trim()}” — and our team will reply shortly.
-            Our timings are 8am–8pm, Monday to Saturday. This is a simulated reply; a real setup would use your own timings and answers.
-          </p>
-          <button
-            type="button"
-            onClick={() => {
-              setSent(false);
-              setName("");
-              setQuestion("");
-            }}
-            className="mt-3 text-sm font-bold text-electric hover:text-electric-dark"
-          >
-            Try another enquiry →
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* 7. Website Creation for Businesses                                  */
-/* ------------------------------------------------------------------ */
-
-const PREVIEW_BUSINESSES = [
-  { type: "Coaching Institute", name: "Bright Future Coaching", services: ["Class 10 & 12", "NEET / JEE batches", "Weekend classes"] },
-  { type: "Boutique", name: "Style Studio Boutique", services: ["Custom stitching", "Daily wear", "Festive collection"] },
-  { type: "Salon", name: "Glow & Style Salon", services: ["Haircut & styling", "Bridal makeup", "Facials"] },
-] as const;
-
-const PREVIEW_COLOURS = [
-  { name: "Navy", value: "#10243A" },
-  { name: "Teal", value: "#14B8A6" },
-  { name: "Electric Blue", value: "#2563EB" },
-  { name: "Maroon", value: "#7f1d2d" },
-] as const;
-
-function WebsiteCreationDemo() {
-  const [type, setType] = useState<(typeof PREVIEW_BUSINESSES)[number]["type"]>("Coaching Institute");
-  const [colour, setColour] = useState<(typeof PREVIEW_COLOURS)[number]["value"]>("#10243A");
-  const [name, setName] = useState("Bright Future Coaching");
-  const business = PREVIEW_BUSINESSES.find((b) => b.type === type)!;
-
-  return (
-    <div>
-      <DemoBadge />
-      <p className="mt-3 text-sm leading-relaxed text-muted">
-        Pick a business type and a colour — see a mini preview of the kind of website we build for businesses like yours.
-      </p>
-      <div className="mt-4 flex flex-wrap gap-3">
-        <div>
-          <label className="text-sm font-bold text-navy" htmlFor="preview-type">Business type</label>
-          <select
-            id="preview-type"
-            value={type}
-            onChange={(e) => {
-              const t = e.target.value as typeof type;
-              setType(t);
-              setName(PREVIEW_BUSINESSES.find((b) => b.type === t)!.name);
-            }}
-            className="mt-1 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
-          >
-            {PREVIEW_BUSINESSES.map((b) => (
-              <option key={b.type}>{b.type}</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label className="text-sm font-bold text-navy" htmlFor="preview-colour">Colour</label>
-          <select
-            id="preview-colour"
-            value={colour}
-            onChange={(e) => setColour(e.target.value as typeof colour)}
-            className="mt-1 rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
-          >
-            {PREVIEW_COLOURS.map((c) => (
-              <option key={c.name} value={c.value}>{c.name}</option>
-            ))}
-          </select>
-        </div>
-        <div className="min-w-52 flex-1">
-          <label className="text-sm font-bold text-navy" htmlFor="preview-name">Business name</label>
-          <input
-            id="preview-name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
-          />
-        </div>
-      </div>
-      <div className="mt-4 overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
-        <div className="px-5 py-6 text-white" style={{ backgroundColor: colour }}>
-          <p className="font-heading text-xl font-extrabold">{name || "Your Business Name"}</p>
-          <p className="mt-1 text-sm opacity-90">{type} • Fast, mobile-friendly website</p>
-        </div>
-        <div className="p-5">
-          <p className="text-sm font-bold text-navy">Our services</p>
-          <ul className="mt-2 space-y-1.5 text-sm text-muted">
-            {business.services.map((s) => (
-              <li key={s}>✓ {s}</li>
-            ))}
-          </ul>
-          <button
-            type="button"
-            className="mt-4 rounded-full px-5 py-2.5 text-sm font-bold text-white transition hover:opacity-90"
-            style={{ backgroundColor: colour }}
-          >
-            Contact us
-          </button>
-          <p className="mt-3 text-xs text-muted">Sample preview only — your real website would have your services, prices, photos and enquiry form.</p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Tab panels                                                          */
-/* ------------------------------------------------------------------ */
-
-function DemoPanel({ slug }: { slug: string }) {
-  switch (slug) {
-    case "whatsapp-ai-automation":
-      return <WhatsAppDemo />;
-    case "ai-lead-management":
-      return <LeadDemo />;
-    case "ai-customer-support":
-      return <SupportDemo />;
-    case "social-media-marketing-automation":
-      return <SocialDemo />;
-    case "business-workflow-automation":
-      return <WorkflowDemo />;
-    case "website-enquiry-automation":
-      return <EnquiryAutomationDemo />;
-    case "website-creation":
-      return <WebsiteCreationDemo />;
-    default:
-      return null;
-  }
-}
-
-/* ------------------------------------------------------------------ */
-/* Main component                                                      */
-/* ------------------------------------------------------------------ */
+const MODULES: DemoModule[] = [
+  {
+    key: "whatsapp-ai-assistant",
+    title: "AI WhatsApp Assistant",
+    short: SERVICES[0].short,
+    render: () => <WhatsAppDemo />,
+  },
+  {
+    key: "ai-lead-generation",
+    title: "AI Lead Generation",
+    short: SERVICES[1].short,
+    render: () => <LeadGenDemo />,
+  },
+  {
+    key: "ai-appointment-booking",
+    title: "AI Appointment Booking",
+    short: "Let customers book a slot themselves — the assistant confirms it instantly and reminds them before it starts.",
+    render: () => <AppointmentDemo />,
+  },
+  {
+    key: "ai-customer-support",
+    title: "AI Customer Support",
+    short: SERVICES[2].short,
+    render: () => <SupportDemo />,
+  },
+  {
+    key: "ai-social-media-automation",
+    title: "AI Social Media Automation",
+    short: SERVICES[3].short,
+    render: () => <SocialDemo />,
+  },
+  {
+    key: "ai-email-automation",
+    title: "AI Email Automation",
+    short: "Professional email replies drafted, approved and sent automatically — so no enquiry waits for a reply.",
+    render: () => <EmailDemo />,
+  },
+  {
+    key: "ai-business-workflow-automation",
+    title: "AI Business Workflow Automation",
+    short: SERVICES[4].short,
+    render: () => <WorkflowDemo />,
+  },
+];
 
 export default function LiveDemo() {
-  const [active, setActive] = useState(SERVICES[0].slug);
-  const current = SERVICES.find((s) => s.slug === active) ?? SERVICES[0];
+  const [active, setActive] = useState(MODULES[0].key);
+  const current = MODULES.find((m) => m.key === active) ?? MODULES[0];
 
   return (
     <div>
-      <div className="flex flex-wrap gap-2" role="tablist" aria-label="Services">
-        {SERVICES.map((s) => (
+      <div
+        className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7"
+        role="tablist"
+        aria-label="Demo modules"
+      >
+        {MODULES.map((m, i) => (
           <button
-            key={s.slug}
+            key={m.key}
             type="button"
             role="tab"
-            aria-selected={active === s.slug}
-            onClick={() => setActive(s.slug)}
-            className={`rounded-full px-4 py-2.5 text-sm font-bold transition ${
-              active === s.slug
-                ? "bg-electric text-white shadow-md"
-                : "border border-slate-300 bg-white text-navy hover:border-electric hover:text-electric"
+            aria-selected={active === m.key}
+            onClick={() => setActive(m.key)}
+            className={`rounded-2xl border p-4 text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-md ${
+              active === m.key
+                ? "border-electric bg-gradient-to-br from-electric/10 to-teal/10 ring-2 ring-electric"
+                : "border-slate-200 bg-white"
             }`}
           >
-            {s.title}
+            <span
+              className={`flex h-8 w-8 items-center justify-center rounded-full text-sm font-extrabold ${
+                active === m.key ? "bg-electric text-white" : "bg-mist text-navy"
+              }`}
+            >
+              {i + 1}
+            </span>
+            <span className="mt-2 block text-sm font-bold leading-snug text-navy">{m.title}</span>
           </button>
         ))}
       </div>
 
-      <div className="mt-6 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
+      <div className="mt-6 rounded-3xl border border-slate-200 bg-gradient-to-br from-electric/5 via-white to-teal/5 p-5 shadow-lg sm:p-7">
         <h2 className="font-heading text-2xl font-extrabold text-navy">{current.title}</h2>
         <p className="mt-1 text-sm leading-relaxed text-muted">{current.short}</p>
-        <div className="mt-5">
-          <DemoPanel slug={current.slug} />
+        <div className="mt-5" role="tabpanel" aria-label={current.title}>
+          {current.render()}
         </div>
-        <p className="mt-6 border-t border-slate-100 pt-4 text-xs leading-relaxed text-muted">
+        <p className="mt-6 border-t border-slate-200 pt-4 text-xs leading-relaxed text-muted">
           This is a simulated example to show how the service works. Your real setup would use your own fees, timings,
-          FAQs and processes.
+          FAQs and processes. Nothing you type here is saved or sent anywhere.
         </p>
       </div>
 
-      <div className="mt-10 rounded-3xl bg-navy p-8 text-center">
+      <div className="mt-6 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+        <h3 className="font-heading text-base font-bold text-navy">Also from GServ AI</h3>
+        <div className="mt-3 grid gap-4 sm:grid-cols-2">
+          {[SERVICES[5], SERVICES[6]].map((s) => (
+            <div key={s.slug} className="rounded-2xl bg-mist p-4">
+              <p className="text-sm font-bold text-navy">{s.title}</p>
+              <p className="mt-1 text-sm leading-relaxed text-muted">{s.short}</p>
+            </div>
+          ))}
+        </div>
+        <p className="mt-4 text-sm">
+          <Link href="/services" className="font-bold text-electric hover:text-electric-dark">
+            Explore all our services →
+          </Link>
+        </p>
+      </div>
+
+      <div className="mt-6 overflow-hidden rounded-3xl bg-navy p-8 text-center shadow-xl">
         <h2 className="font-heading text-2xl font-extrabold text-white sm:text-3xl">Liked what you tried?</h2>
         <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-slate-300 sm:text-base">
-          Book a free demo and we will show you how automation would work for your business — using your real enquiries, not a generic script.
+          Book a free demo and we will show you how automation would work for your business — using your real
+          enquiries, not a generic script.
         </p>
         <div className="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
-          <Link href="/demo" className="rounded-full bg-electric px-7 py-3.5 text-sm font-bold text-white shadow-md transition hover:bg-electric-dark">
+          <Link
+            href="/demo"
+            className="rounded-full bg-electric px-7 py-3.5 text-sm font-bold text-white shadow-md transition hover:bg-electric-dark"
+          >
             Book a free demo
           </Link>
-          <Link href="/contact" className="rounded-full border border-white/40 px-7 py-3.5 text-sm font-bold text-white transition hover:bg-white/10">
+          <Link
+            href="/contact"
+            className="rounded-full border border-white/40 px-7 py-3.5 text-sm font-bold text-white transition hover:bg-white/10"
+          >
             Contact us
           </Link>
         </div>
