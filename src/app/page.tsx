@@ -63,6 +63,9 @@ export default function Home() {
               </Link>
             </div>
             <p className="mt-5 text-sm text-muted">Fully online agency • Serving businesses across India • Starting with coaching institutes</p>
+            <p className="mt-3 text-sm">
+              <Link href="/live-demo" className="font-bold text-electric hover:text-electric-dark">Try the live demo →</Link>
+            </p>
           </div>
           <HeroIllustration />
         </div>
