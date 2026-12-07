@@ -355,6 +355,20 @@ function LeadGenDemo() {
   const [leads, setLeads] = useState<SampleLead[]>([]);
   const [generation, setGeneration] = useState(0);
   const [generating, setGenerating] = useState(false);
+  // Real lead capture (saved in the database, not a sample).
+  const [leadName, setLeadName] = useState("");
+  const [leadPhone, setLeadPhone] = useState("");
+  const [leadBusiness, setLeadBusiness] = useState("");
+  const [leadService, setLeadService] = useState<string>(SERVICES[1].title);
+  const [leadBusy, setLeadBusy] = useState(false);
+  const [leadError, setLeadError] = useState("");
+  const [leadSaved, setLeadSaved] = useState<null | {
+    id: string;
+    name: string;
+    status: string;
+    mode: "live" | "demo";
+    stored: boolean;
+  }>(null);
   const timers = useRef<number[]>([]);
 
   useEffect(() => {
@@ -368,6 +382,59 @@ function LeadGenDemo() {
     setLeads([]);
     setGeneration(0);
     setGenerating(false);
+    setLeadSaved(null);
+    setLeadError("");
+  };
+
+  // Submit the visitor's own details as a real lead.
+  const submitLead = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (leadName.trim().length < 2) {
+      setLeadError("Please enter your name.");
+      return;
+    }
+    if (leadPhone.replace(/\D/g, "").length < 10) {
+      setLeadError("Please enter a valid phone number.");
+      return;
+    }
+    setLeadError("");
+    setLeadBusy(true);
+    try {
+      const res = await fetch("/api/leads", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: leadName.trim(),
+          phone: leadPhone.trim(),
+          business_name: leadBusiness.trim(),
+          interested_service: leadService,
+          source: "Live Demo",
+          businessId: "gserv-ai",
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        mode?: "live" | "demo";
+        stored?: boolean;
+        lead?: { id: string; name: string; status: string };
+        error?: string;
+      };
+      if (!data.ok || !data.lead) {
+        setLeadError(data.error ?? "We could not save your details. Please try again.");
+        return;
+      }
+      setLeadSaved({
+        id: data.lead.id,
+        name: data.lead.name,
+        status: data.lead.status,
+        mode: data.mode ?? "demo",
+        stored: data.stored ?? false,
+      });
+    } catch {
+      setLeadError("We could not save your details. Please try again.");
+    } finally {
+      setLeadBusy(false);
+    }
   };
 
   const generate = () => {
@@ -510,6 +577,120 @@ function LeadGenDemo() {
           </ul>
         </>
       )}
+
+      {/* Real lead capture — saved in the database, not a sample. */}
+      <div className="mt-8 rounded-3xl border border-slate-200 bg-mist p-5">
+        <h3 className="font-heading text-base font-bold text-navy">Get leads like these for your business</h3>
+        <p className="mt-1 text-xs leading-relaxed text-muted">
+          Leave your details and we will save them as a real lead and get in touch. This is not a sample — your
+          details go to the GServ AI team.
+        </p>
+        {leadSaved ? (
+          <div className="mt-3 rounded-2xl border border-teal bg-white p-4">
+            <p
+              className={`mb-3 inline-block rounded-full px-3 py-1 text-xs font-bold ${
+                leadSaved.stored ? "bg-teal/10 text-teal-700" : "bg-amber-100 text-amber-800"
+              }`}
+            >
+              {leadSaved.stored ? "LIVE LEAD — saved in the database" : "DEMO LEAD — not stored"}
+            </p>
+            <p className="text-sm text-navy">
+              Thanks, <span className="font-bold">{leadSaved.name}</span> — your details are saved as a{" "}
+              <span className="font-bold">{leadSaved.status}</span> lead. Our team will contact you soon.
+            </p>
+            {!leadSaved.stored && (
+              <p className="mt-2 text-xs leading-relaxed text-muted">
+                The database is not connected right now, so this lead was not stored. Please try again later or use
+                the enquiry form.
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setLeadSaved(null);
+                setLeadName("");
+                setLeadPhone("");
+                setLeadBusiness("");
+                setLeadError("");
+              }}
+              className="mt-4 rounded-full border border-slate-300 bg-white px-5 py-2.5 text-sm font-bold text-navy transition hover:border-electric hover:text-electric"
+            >
+              Submit another lead
+            </button>
+          </div>
+        ) : (
+          <form className="mt-3 space-y-3" onSubmit={submitLead}>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="text-sm font-bold text-navy" htmlFor="lead-name">
+                  Your name *
+                </label>
+                <input
+                  id="lead-name"
+                  value={leadName}
+                  onChange={(e) => setLeadName(e.target.value)}
+                  placeholder="e.g. Priya Verma"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
+                />
+              </div>
+              <div>
+                <label className="text-sm font-bold text-navy" htmlFor="lead-phone">
+                  Your phone *
+                </label>
+                <input
+                  id="lead-phone"
+                  type="tel"
+                  value={leadPhone}
+                  onChange={(e) => setLeadPhone(e.target.value)}
+                  placeholder="e.g. 98765 43210"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
+                />
+              </div>
+              <div>
+                <label className="text-sm font-bold text-navy" htmlFor="lead-business">
+                  Your business
+                </label>
+                <input
+                  id="lead-business"
+                  value={leadBusiness}
+                  onChange={(e) => setLeadBusiness(e.target.value)}
+                  placeholder="e.g. Bright Minds Academy"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
+                />
+              </div>
+              <div>
+                <label className="text-sm font-bold text-navy" htmlFor="lead-service">
+                  Service you are interested in
+                </label>
+                <select
+                  id="lead-service"
+                  value={leadService}
+                  onChange={(e) => setLeadService(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
+                >
+                  {SERVICES.map((s) => (
+                    <option key={s.slug} value={s.title}>
+                      {s.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={leadBusy}
+              className="rounded-full bg-electric px-7 py-3 text-sm font-bold text-white shadow-md transition hover:bg-electric-dark disabled:opacity-60"
+            >
+              {leadBusy ? "Saving…" : "Save my details as a lead"}
+            </button>
+          </form>
+        )}
+        {leadError && (
+          <p className="mt-2 text-sm font-bold text-red-600" role="alert">
+            {leadError}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
@@ -521,46 +702,80 @@ function LeadGenDemo() {
 const BOOKING_SERVICES = ["Free demo call", "Free trial class", "Business consultation"] as const;
 const BOOKING_SLOTS = ["9:00 AM", "11:00 AM", "2:00 PM", "4:00 PM", "6:00 PM"] as const;
 
+type BookedAppointment = {
+  ref: string;
+  service: string;
+  date: string;
+  slot: string;
+  name: string;
+  mode: "live" | "demo";
+  stored: boolean;
+};
+
 function AppointmentDemo() {
   const [service, setService] = useState<(typeof BOOKING_SERVICES)[number]>("Free demo call");
-  const [dates, setDates] = useState<string[]>([]);
-  const [date, setDate] = useState("");
+  // Dates as ISO (for the API) + display label, generated after mount so
+  // server and client render the same first paint.
+  const [dates, setDates] = useState<Array<{ iso: string; label: string }>>([]);
+  const [dateIso, setDateIso] = useState("");
+  const [bookedSlots, setBookedSlots] = useState<string[]>([]);
   const [slot, setSlot] = useState<string>("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [error, setError] = useState("");
-  const [confirmed, setConfirmed] = useState<null | { ref: string; service: string; date: string; slot: string; name: string }>(null);
+  const [busy, setBusy] = useState(false);
+  const [confirmed, setConfirmed] = useState<null | BookedAppointment>(null);
   const [cancelled, setCancelled] = useState(false);
 
-  // Dates are generated after mount so server and client render the same first paint.
   useEffect(() => {
-    const list: string[] = [];
+    const list: Array<{ iso: string; label: string }> = [];
     const now = new Date();
     for (let i = 1; i <= 7; i++) {
       const d = new Date(now);
       d.setDate(now.getDate() + i);
-      list.push(
-        d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })
-      );
+      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      list.push({
+        iso,
+        label: d.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }),
+      });
     }
     setDates(list);
-    setDate(list[0]);
+    setDateIso(list[0]?.iso ?? "");
   }, []);
 
-  const isSlotBooked = (dateIndex: number, slotIndex: number) => (dateIndex + slotIndex) % 4 === 0;
+  // Real availability for the picked date — only booked times come back,
+  // no personal data. If the lookup fails, all slots are shown free and
+  // the server is the source of truth when confirming.
+  useEffect(() => {
+    if (!dateIso) return;
+    let cancelledFetch = false;
+    fetch(`/api/appointments?date=${encodeURIComponent(dateIso)}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelledFetch && data?.ok && Array.isArray(data.booked)) setBookedSlots(data.booked);
+      })
+      .catch(() => {
+        if (!cancelledFetch) setBookedSlots([]);
+      });
+    return () => {
+      cancelledFetch = true;
+    };
+  }, [dateIso]);
 
   const reset = () => {
     setService("Free demo call");
-    setDate(dates[0] ?? "");
+    setDateIso(dates[0]?.iso ?? "");
     setSlot("");
     setName("");
     setEmail("");
+    setPhone("");
     setError("");
     setConfirmed(null);
     setCancelled(false);
   };
 
-  const confirm = (e: React.FormEvent) => {
+  const confirm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
       setError("Please enter your name.");
@@ -576,37 +791,108 @@ function AppointmentDemo() {
     }
     setError("");
     setCancelled(false);
-    setConfirmed({
-      ref: `GSERV-${Math.floor(1000 + Math.random() * 9000)}`,
-      service,
-      date,
-      slot,
-      name: name.trim(),
-    });
+    setBusy(true);
+    try {
+      const res = await fetch("/api/appointments", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: name.trim(),
+          email: email.trim(),
+          phone: phone.trim(),
+          service,
+          slot_date: dateIso,
+          slot_time: slot,
+          businessId: "gserv-ai",
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        mode?: "live" | "demo";
+        stored?: boolean;
+        appointment?: {
+          reference: string;
+          service: string;
+          slot_date: string;
+          slot_time: string;
+          name: string;
+        };
+        error?: string;
+      };
+      if (!data.ok || !data.appointment) {
+        setError(data.error ?? "We could not save your booking. Please try again.");
+        return;
+      }
+      const label = dates.find((d) => d.iso === dateIso)?.label ?? dateIso;
+      setConfirmed({
+        ref: data.appointment.reference,
+        service: data.appointment.service,
+        date: label,
+        slot: data.appointment.slot_time,
+        name: data.appointment.name,
+        mode: data.mode ?? "demo",
+        stored: data.stored ?? false,
+      });
+      setBookedSlots((b) => (b.includes(slot) ? b : [...b, slot]));
+    } catch {
+      setError("We could not save your booking. Please try again.");
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const cancel = () => {
+  const cancel = async () => {
+    if (!confirmed) return;
+    if (confirmed.stored) {
+      setBusy(true);
+      try {
+        const res = await fetch("/api/appointments", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reference: confirmed.ref, action: "cancel" }),
+        });
+        const data = (await res.json()) as { ok?: boolean; error?: string };
+        if (!data.ok) {
+          setError(data.error ?? "Could not cancel the booking.");
+          setBusy(false);
+          return;
+        }
+      } catch {
+        setError("Could not cancel the booking. Please try again.");
+        setBusy(false);
+        return;
+      }
+      setBusy(false);
+    }
+    setBookedSlots((b) => b.filter((s) => s !== confirmed.slot));
     setConfirmed(null);
     setCancelled(true);
     setSlot("");
   };
 
-  const dateIndex = Math.max(dates.indexOf(date), 0);
-
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <DemoBadge />
+        <p className="inline-block rounded-full bg-teal/10 px-3 py-1 text-xs font-bold text-teal-700">
+          ● Real booking — saved in the database
+        </p>
         <ResetButton onReset={reset} label="Reset booking" />
       </div>
       <p className="mt-3 text-sm leading-relaxed text-muted">
-        Pick a service, a sample date and a free time slot, then confirm. This is a simulated booking — nothing is
-        really booked and no email is sent.
+        Pick a service, a date and a free time slot, then confirm. Your booking is saved for real and you get a
+        booking reference — you can cancel it with that reference. No email is sent.
       </p>
 
       {confirmed ? (
         <div className="mt-4 rounded-3xl border border-teal bg-teal/5 p-6 shadow-sm">
-          <p className="font-heading text-xl font-extrabold text-navy">✓ Booking confirmed (simulated)</p>
+          <p
+            className={`mb-3 inline-block rounded-full px-3 py-1 text-xs font-bold ${
+              confirmed.stored ? "bg-teal/10 text-teal-700" : "bg-amber-100 text-amber-800"
+            }`}
+          >
+            {confirmed.stored ? "LIVE BOOKING — saved in the database" : "DEMO BOOKING — not stored"}
+          </p>
+          <p className="font-heading text-xl font-extrabold text-navy">✓ Booking confirmed</p>
           <dl className="mt-4 space-y-2 text-sm">
             <div className="flex justify-between gap-4">
               <dt className="font-bold text-navy">Booking reference</dt>
@@ -627,16 +913,29 @@ function AppointmentDemo() {
               <dd className="text-muted">{confirmed.name}</dd>
             </div>
           </dl>
+          {!confirmed.stored && (
+            <p className="mt-4 text-xs leading-relaxed text-muted">
+              The database is not connected right now, so this booking was not stored. Please try again later or use
+              the enquiry form.
+            </p>
+          )}
           <p className="mt-4 text-xs leading-relaxed text-muted">
-            In a real setup, a confirmation would be sent on WhatsApp and email, with a reminder before the appointment.
+            Keep your booking reference — you can cancel this booking with it. In a real setup, a confirmation would
+            be sent on WhatsApp and email, with a reminder before the appointment.
           </p>
+          {error && (
+            <p className="mt-3 text-sm font-bold text-red-600" role="alert">
+              {error}
+            </p>
+          )}
           <div className="mt-5 flex flex-wrap gap-3">
             <button
               type="button"
               onClick={cancel}
-              className="rounded-full border border-red-300 bg-white px-5 py-2.5 text-sm font-bold text-red-600 transition hover:bg-red-50"
+              disabled={busy}
+              className="rounded-full border border-red-300 bg-white px-5 py-2.5 text-sm font-bold text-red-600 transition hover:bg-red-50 disabled:opacity-60"
             >
-              Cancel booking
+              {busy ? "Cancelling…" : "Cancel booking"}
             </button>
             <button
               type="button"
@@ -651,7 +950,7 @@ function AppointmentDemo() {
         <form className="mt-4 space-y-4" onSubmit={confirm} noValidate>
           {cancelled && (
             <p className="rounded-2xl bg-amber-50 px-4 py-3 text-sm font-bold text-amber-800" role="status">
-              Booking cancelled (simulated). You can book a new slot below.
+              Booking cancelled. You can book a new slot below.
             </p>
           )}
           <div className="grid gap-4 sm:grid-cols-2">
@@ -676,15 +975,17 @@ function AppointmentDemo() {
               </label>
               <select
                 id="booking-date"
-                value={date}
+                value={dateIso}
                 onChange={(e) => {
-                  setDate(e.target.value);
+                  setDateIso(e.target.value);
                   setSlot("");
                 }}
                 className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
               >
                 {dates.map((d) => (
-                  <option key={d}>{d}</option>
+                  <option key={d.iso} value={d.iso}>
+                    {d.label}
+                  </option>
                 ))}
               </select>
             </div>
@@ -692,8 +993,8 @@ function AppointmentDemo() {
           <fieldset>
             <legend className="text-sm font-bold text-navy">Available time slots</legend>
             <div className="mt-2 flex flex-wrap gap-2">
-              {BOOKING_SLOTS.map((s, i) => {
-                const booked = isSlotBooked(dateIndex, i);
+              {BOOKING_SLOTS.map((s) => {
+                const booked = bookedSlots.includes(s);
                 return (
                   <button
                     key={s}
@@ -714,6 +1015,7 @@ function AppointmentDemo() {
                 );
               })}
             </div>
+            <p className="mt-2 text-xs text-muted">Slots already booked by someone else are crossed out.</p>
           </fieldset>
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
@@ -741,6 +1043,19 @@ function AppointmentDemo() {
                 className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
               />
             </div>
+            <div>
+              <label className="text-sm font-bold text-navy" htmlFor="booking-phone">
+                Your phone (optional)
+              </label>
+              <input
+                id="booking-phone"
+                type="tel"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="e.g. 98765 43210"
+                className="mt-1 w-full rounded-xl border border-slate-300 px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
+              />
+            </div>
           </div>
           {error && (
             <p className="text-sm font-bold text-red-600" role="alert">
@@ -749,9 +1064,10 @@ function AppointmentDemo() {
           )}
           <button
             type="submit"
-            className="w-full rounded-full bg-electric px-7 py-3 text-sm font-bold text-white shadow-md transition hover:bg-electric-dark sm:w-auto"
+            disabled={busy}
+            className="w-full rounded-full bg-electric px-7 py-3 text-sm font-bold text-white shadow-md transition hover:bg-electric-dark disabled:opacity-60 sm:w-auto"
           >
-            Confirm booking (simulated)
+            {busy ? "Saving…" : "Confirm booking"}
           </button>
         </form>
       )}
@@ -1744,9 +2060,9 @@ export default function LiveDemo() {
           {current.render()}
         </div>
         <p className="mt-6 border-t border-slate-200 pt-4 text-xs leading-relaxed text-muted">
-          This is a simulated example to show how the service works. Your real setup would use your own fees, timings,
-          FAQs and processes. Chat messages go to our server to get a reply; support tickets you raise are saved in
-          our database so the team can follow up. Nothing else you type here is saved or sent anywhere.
+          Chat messages go to our server to get a reply; support tickets, leads and appointments you submit are saved
+          in our database so the team can follow up. The other modules (social media, email, workflow) are simulated
+          examples — nothing there is saved or sent anywhere.
         </p>
       </div>
 
