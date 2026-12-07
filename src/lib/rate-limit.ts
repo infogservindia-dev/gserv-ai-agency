@@ -17,6 +17,28 @@
 const WINDOW_MS = 10 * 60 * 1000; // 10 minutes
 const MAX_REQUESTS = 5;
 
+// AI chat: 10 requests per IP per 10 minutes (separate bucket from
+// enquiries, so a busy chat never blocks the enquiry form).
+const AI_MAX_REQUESTS = 10;
+const aiBuckets = new Map<string, number[]>();
+
+/** Returns true when this IP has used up its AI allowance for this window. */
+export function isAiRateLimited(key: string): boolean {
+  const now = Date.now();
+  const recent = (aiBuckets.get(key) ?? []).filter((t) => now - t < WINDOW_MS);
+  if (recent.length >= AI_MAX_REQUESTS) {
+    aiBuckets.set(key, recent);
+    return true;
+  }
+  recent.push(now);
+  aiBuckets.set(key, recent);
+  if (aiBuckets.size > 1000) {
+    const keys = [...aiBuckets.keys()].slice(0, 500);
+    for (const k of keys) aiBuckets.delete(k);
+  }
+  return false;
+}
+
 const buckets = new Map<string, number[]>();
 
 function prune(now: number) {

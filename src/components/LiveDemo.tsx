@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { SERVICES } from "@/lib/data";
+import { whatsappReply } from "@/lib/demo-replies";
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -79,48 +80,64 @@ const WHATSAPP_SUGGESTIONS = [
   "I want to join",
 ];
 
-function whatsappReply(q: string): string {
-  const s = q.toLowerCase();
-  // Specific topics first, so "what are the fees for NEET batches?" answers about fees.
-  if (s.includes("discount") || s.includes("offer") || s.includes("scholarship") || s.includes("concession"))
-    return "Yes — this example institute gives a 10% discount on the first batch, and a 20% discount for two students joining together. Want me to check the discount for your course?";
-  if (s.includes("fee") || s.includes("price") || s.includes("cost") || s.includes("charges") || s.includes("payment") || s.includes("installment") || s.includes("emi"))
-    return "Our example fee is ₹4,999 for a 3-month batch, payable in 2 instalments. Want me to book a seat for you?";
-  if (s.includes("admission") || s.includes("admit") || s.includes("join") || s.includes("enrol") || s.includes("enroll") || s.includes("register") || s.includes("interested"))
-    return "To take admission, just fill the enquiry form or visit the centre with your ID proof — our team will confirm your batch the same day. Shall I start your admission?";
-  if (s.includes("batch") || s.includes("class") || s.includes("course") || s.includes("subject"))
-    return "We have morning (8am–12pm) and evening (4pm–8pm) batches starting every Monday, for Class 10, Class 12, NEET and JEE. Which batch would you like?";
-  if (s.includes("neet") || s.includes("jee") || s.includes("exam") || s.includes("test") || s.includes("board"))
-    return "Yes, we have special batches for NEET, JEE and board exams, with weekly tests and previous-year papers. Which exam are you preparing for?";
-  if (s.includes("teacher") || s.includes("faculty") || s.includes("sir") || s.includes("madam") || s.includes("tutor"))
-    return "Our example teachers have 10+ years of experience and take small batches of 25 students, so every student gets attention. Want to meet a teacher in a free trial class?";
-  if (s.includes("demo") || s.includes("trial") || s.includes("free class") || s.includes("sample"))
-    return "Yes — you can attend one free trial class before joining. Shall I book your free trial class for tomorrow?";
-  if (s.includes("seat") || s.includes("available") || s.includes("vacancy") || s.includes("full"))
-    return "Yes, seats are available in both morning and evening batches, but they fill fast — only a few seats are left in the Monday batch. Want me to hold a seat for you?";
-  if (s.includes("location") || s.includes("address") || s.includes("where") || s.includes("reach") || s.includes("direction") || s.includes("near"))
-    return "We are located in the city centre, near the main market — easy to reach by bus and auto. Shall I send you the location on WhatsApp?";
-  if (s.includes("contact") || s.includes("call") || s.includes("phone") || s.includes("number") || s.includes("whatsapp"))
-    return "You can call or WhatsApp us on our example number 98765 43210, between 8am and 8pm. Shall I ask the team to call you back?";
-  if (s.includes("timing") || s.includes("time") || s.includes("when") || s.includes("hours") || s.includes("open") || s.includes("close"))
-    return "Our example timings are 8am–12pm and 4pm–8pm, Monday to Saturday. The morning batch starts at 8am — would you like the morning or evening batch?";
-  if (s.includes("thank"))
-    return "You are most welcome! If you have any more questions about fees, timings or admission, just ask me here.";
-  if (s.includes("hello") || s.includes("hi") || s.includes("hey") || s.includes("namaste") || s.includes("good morning") || s.includes("good afternoon") || s.includes("good evening"))
-    return "Hello! Welcome to our example institute. I can help you with fees, timings, batches, admission or location — what would you like to know?";
-  return "I can help you with fees, timings, batches, admission, location and discounts — just ask me about any of those. For anything else, I can connect you to our team. What would you like to know?";
-}
-
 const WHATSAPP_GREETING: ChatMsg = {
   from: "ai",
   text: "Hello! This is a demo of an AI assistant on WhatsApp. Ask me about fees, timings, batches, admission, location or discounts — or say \"I want to book an appointment\".",
 };
+
+type AiMode = "demo" | "live";
+
+function ModeBadge({ mode }: { mode: AiMode }) {
+  return mode === "live" ? (
+    <p className="inline-block rounded-full bg-teal/10 px-3 py-1 text-xs font-bold text-teal-700">
+      ● LIVE AI — real AI answers
+    </p>
+  ) : (
+    <p className="inline-block rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
+      DEMO MODE — simulated answers
+    </p>
+  );
+}
+
+type AiChatResponse = {
+  ok?: boolean;
+  mode?: AiMode;
+  reply?: string;
+  aiUnavailable?: boolean;
+  error?: string;
+};
+
+/** POST a chat message to the server-side AI route. Returns null on transport failure. */
+async function askAi(args: {
+  mode: "whatsapp" | "support";
+  message: string;
+  history: ChatMsg[];
+}): Promise<AiChatResponse | null> {
+  try {
+    const res = await fetch("/api/ai/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        mode: args.mode,
+        businessId: "gserv-ai",
+        message: args.message,
+        history: args.history.map((m) => ({ role: m.from === "ai" ? "assistant" : "user", content: m.text })),
+      }),
+    });
+    return (await res.json()) as AiChatResponse;
+  } catch {
+    return null;
+  }
+}
 
 function WhatsAppDemo() {
   const [messages, setMessages] = useState<ChatMsg[]>([WHATSAPP_GREETING]);
   const [input, setInput] = useState("");
   const [typing, setTyping] = useState(false);
   const [awaitingSlot, setAwaitingSlot] = useState(false);
+  // "demo" until the server says otherwise — never claim LIVE AI unproven.
+  const [aiMode, setAiMode] = useState<AiMode>("demo");
+  const [aiNote, setAiNote] = useState("");
   const timers = useRef<number[]>([]);
 
   useEffect(() => {
@@ -135,48 +152,74 @@ function WhatsAppDemo() {
     setInput("");
     setTyping(false);
     setAwaitingSlot(false);
+    setAiNote("");
   };
 
-  const send = (text: string) => {
+  const send = async (text: string) => {
     const q = text.trim();
     if (!q || typing) return;
-    setMessages((m) => [...m, { from: "visitor", text: q }]);
+    const updated = [...messages, { from: "visitor" as const, text: q }];
+    setMessages(updated);
     setInput("");
     setTyping(true);
+    setAiNote("");
     const lower = q.toLowerCase();
-    let reply: string;
-    let nextAwaiting = false;
+    // The trial-class booking flow stays a local simulation — it is a
+    // demo booking, not a real booking.
     if (awaitingSlot && (lower.includes("morning") || lower.includes("evening"))) {
       const slot = lower.includes("morning") ? "morning (8am–12pm)" : "evening (4pm–8pm)";
-      reply = `Done — your free trial class is booked for tomorrow, ${slot}. We will send a reminder on WhatsApp before the class. See you there! (Simulated booking.)`;
-    } else if (
+      const reply = `Done — your free trial class is booked for tomorrow, ${slot}. We will send a reminder on WhatsApp before the class. See you there! (Simulated booking.)`;
+      setAwaitingSlot(false);
+      const t = window.setTimeout(() => {
+        setMessages((m) => [...m, { from: "ai", text: reply }]);
+        setTyping(false);
+      }, 800);
+      timers.current.push(t);
+      return;
+    }
+    if (
       lower.includes("book") &&
       (lower.includes("appointment") || lower.includes("slot") || lower.includes("trial") || lower.includes("demo") || lower.includes("class"))
     ) {
-      reply =
+      const reply =
         "Sure! I can book your free trial class. We have a morning slot (8am–12pm) and an evening slot (4pm–8pm) tomorrow. Which one would you like — morning or evening?";
-      nextAwaiting = true;
-    } else {
-      reply = whatsappReply(q);
+      setAwaitingSlot(true);
+      const t = window.setTimeout(() => {
+        setMessages((m) => [...m, { from: "ai", text: reply }]);
+        setTyping(false);
+      }, 800);
+      timers.current.push(t);
+      return;
     }
-    setAwaitingSlot(nextAwaiting);
-    const t = window.setTimeout(() => {
-      setMessages((m) => [...m, { from: "ai", text: reply }]);
-      setTyping(false);
-    }, 800);
-    timers.current.push(t);
+    // Real path: server-side AI (live when a provider key is configured,
+    // demo reply otherwise). Any failure falls back to the canned reply.
+    const data = await askAi({ mode: "whatsapp", message: q, history: updated });
+    const reply =
+      data?.ok && data.reply ? data.reply : whatsappReply(q);
+    if (data?.ok && data.mode) setAiMode(data.mode);
+    if (!data || data.aiUnavailable) setAiNote("AI unavailable — showing demo reply.");
+    setMessages((m) => [...m, { from: "ai", text: reply }]);
+    setTyping(false);
   };
 
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <DemoBadge />
+        <span className="flex flex-wrap gap-2">
+          <DemoBadge />
+          <ModeBadge mode={aiMode} />
+        </span>
         <ResetButton onReset={reset} label="Reset conversation" />
       </div>
       <p className="mt-3 text-sm leading-relaxed text-muted">
         Type a question below, or tap a suggestion. The AI replies instantly — even outside working hours. Try asking
         to book an appointment, and pick a morning or evening slot.
       </p>
+      {aiNote && (
+        <p className="mt-2 text-xs font-bold text-amber-700" role="status">
+          {aiNote}
+        </p>
+      )}
       <div className="mt-4 overflow-hidden rounded-3xl border border-slate-200 bg-[#e7f6ec] shadow-sm">
         <div className="bg-[#075e54] px-4 py-2.5 text-sm font-bold text-white">WhatsApp — Example Business</div>
         <div className="flex h-72 flex-col gap-2 overflow-y-auto bg-[#ece5dd] p-3" aria-live="polite">
@@ -729,39 +772,145 @@ const SUPPORT_FAQ = [
   { q: "I have a technical issue", a: "Example answer: please restart the app and check your internet connection. If the problem continues, raise a ticket below and our team will help you." },
 ];
 
-type TicketStatus = "Open" | "Escalated — a team member will call you" | "Resolved";
+type TicketStatus = "Open" | "Escalated" | "Resolved";
+
+type StoredTicket = {
+  id: string;
+  issue: string;
+  status: TicketStatus;
+  created_at: string;
+  mode: "live" | "demo";
+  stored: boolean;
+};
 
 function SupportDemo() {
   const [open, setOpen] = useState(0);
+  const [answer, setAnswer] = useState(SUPPORT_FAQ[0].a);
+  const [answering, setAnswering] = useState(false);
+  const [aiMode, setAiMode] = useState<AiMode>("demo");
   const [issue, setIssue] = useState("");
-  const [ticket, setTicket] = useState<null | { id: string; issue: string; status: TicketStatus }>(null);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [ticket, setTicket] = useState<StoredTicket | null>(null);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
   const reset = () => {
     setOpen(0);
+    setAnswer(SUPPORT_FAQ[0].a);
+    setAnswering(false);
     setIssue("");
+    setName("");
+    setEmail("");
     setTicket(null);
     setError("");
+    setBusy(false);
   };
 
-  const createTicket = (e: React.FormEvent) => {
+  // Tap a question: ask the server-side AI (live when configured,
+  // canned FAQ answer in demo mode). Any failure shows the canned answer.
+  const askQuestion = async (i: number) => {
+    setOpen(i);
+    setAnswering(true);
+    const data = await askAi({ mode: "support", message: SUPPORT_FAQ[i].q, history: [] });
+    if (data?.ok && data.reply) {
+      setAnswer(data.reply);
+      if (data.mode) setAiMode(data.mode);
+    } else {
+      setAnswer(SUPPORT_FAQ[i].a);
+    }
+    setAnswering(false);
+  };
+
+  const createTicket = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!issue.trim()) {
       setError("Please describe your issue first.");
       return;
     }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError("Please enter a valid email address.");
+      return;
+    }
     setError("");
-    setTicket({
-      id: `GSERV-TKT-${Math.floor(1000 + Math.random() * 9000)}`,
-      issue: issue.trim(),
-      status: "Open",
-    });
+    setBusy(true);
+    try {
+      const res = await fetch("/api/support/tickets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ issue: issue.trim(), name: name.trim(), email: email.trim(), businessId: "gserv-ai" }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        mode?: "live" | "demo";
+        stored?: boolean;
+        ticket?: { id: string; issue: string; status: string; created_at: string };
+        error?: string;
+      };
+      if (!data.ok || !data.ticket) {
+        setError(data.error ?? "We could not create your ticket. Please try again.");
+        return;
+      }
+      setTicket({
+        id: data.ticket.id,
+        issue: data.ticket.issue,
+        status: data.ticket.status as TicketStatus,
+        created_at: data.ticket.created_at,
+        mode: data.mode ?? "demo",
+        stored: data.stored ?? false,
+      });
+    } catch {
+      setError("We could not create your ticket. Please try again.");
+    } finally {
+      setBusy(false);
+    }
   };
+
+  const refreshTicket = async () => {
+    if (!ticket || !ticket.stored) return;
+    try {
+      const res = await fetch(`/api/support/tickets?id=${encodeURIComponent(ticket.id)}`);
+      const data = (await res.json()) as { ok?: boolean; ticket?: { status: string } };
+      if (data.ok && data.ticket) setTicket({ ...ticket, status: data.ticket.status as TicketStatus });
+    } catch {
+      // Keep the last known status; the admin dashboard is the source of truth.
+    }
+  };
+
+  const updateTicketStatus = async (status: TicketStatus) => {
+    if (!ticket) return;
+    // Demo tickets are not stored: update the status locally and label it.
+    if (!ticket.stored) {
+      setTicket({ ...ticket, status });
+      return;
+    }
+    try {
+      const res = await fetch("/api/support/tickets", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: ticket.id, status }),
+      });
+      const data = (await res.json()) as { ok?: boolean; ticket?: { status: string }; error?: string };
+      if (data.ok && data.ticket) {
+        setTicket({ ...ticket, status: data.ticket.status as TicketStatus });
+      } else {
+        setError(data.error ?? "Could not update the ticket.");
+      }
+    } catch {
+      setError("Could not update the ticket. Please try again.");
+    }
+  };
+
+  const statusLabel = (status: TicketStatus) =>
+    status === "Escalated" ? "Escalated — a team member will call you" : status;
 
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <DemoBadge />
+        <span className="flex flex-wrap gap-2">
+          <DemoBadge />
+          <ModeBadge mode={aiMode} />
+        </span>
         <ResetButton onReset={reset} label="Reset support demo" />
       </div>
       <p className="mt-3 text-sm leading-relaxed text-muted">
@@ -773,7 +922,7 @@ function SupportDemo() {
           <button
             key={f.q}
             type="button"
-            onClick={() => setOpen(i)}
+            onClick={() => askQuestion(i)}
             aria-pressed={open === i}
             className={`rounded-2xl border px-4 py-3 text-left text-sm font-bold transition ${
               open === i
@@ -785,15 +934,24 @@ function SupportDemo() {
           </button>
         ))}
       </div>
-      <div className="mt-4 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="mt-4 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm" aria-live="polite">
         <p className="text-sm font-bold text-navy">{SUPPORT_FAQ[open].q}</p>
-        <p className="mt-2 text-sm leading-relaxed text-muted">{SUPPORT_FAQ[open].a}</p>
+        <p className="mt-2 text-sm leading-relaxed text-muted">
+          {answering ? <span className="inline-block animate-pulse">Thinking…</span> : answer}
+        </p>
       </div>
 
       <div className="mt-6 rounded-3xl border border-slate-200 bg-mist p-5">
-        <h3 className="font-heading text-base font-bold text-navy">Raise a support ticket (simulated)</h3>
+        <h3 className="font-heading text-base font-bold text-navy">Raise a support ticket</h3>
+        <p className="mt-1 text-xs leading-relaxed text-muted">
+          Tickets are stored in the GServ AI database when it is connected, so the team can follow up. Your name and
+          email are optional — add them if you want a reply.
+        </p>
         {ticket ? (
           <div className="mt-3 rounded-2xl border border-teal bg-white p-4">
+            <p className="mb-3 inline-block rounded-full bg-amber-100 px-3 py-1 text-xs font-bold text-amber-800">
+              {ticket.stored ? "LIVE TICKET — saved in the database" : "DEMO TICKET — not stored"}
+            </p>
             <dl className="space-y-2 text-sm">
               <div className="flex flex-wrap justify-between gap-2">
                 <dt className="font-bold text-navy">Ticket ID</dt>
@@ -805,14 +963,14 @@ function SupportDemo() {
               </div>
               <div className="flex flex-wrap justify-between gap-2">
                 <dt className="font-bold text-navy">Status</dt>
-                <dd className="font-bold text-teal-700">{ticket.status}</dd>
+                <dd className="font-bold text-teal-700">{statusLabel(ticket.status)}</dd>
               </div>
             </dl>
             <div className="mt-4 flex flex-wrap gap-3">
               {ticket.status === "Open" && (
                 <button
                   type="button"
-                  onClick={() => setTicket({ ...ticket, status: "Escalated — a team member will call you" })}
+                  onClick={() => updateTicketStatus("Escalated")}
                   className="rounded-full bg-amber-500 px-5 py-2.5 text-sm font-bold text-white transition hover:opacity-90"
                 >
                   Escalate to a human
@@ -821,10 +979,19 @@ function SupportDemo() {
               {ticket.status !== "Resolved" && (
                 <button
                   type="button"
-                  onClick={() => setTicket({ ...ticket, status: "Resolved" })}
+                  onClick={() => updateTicketStatus("Resolved")}
                   className="rounded-full bg-teal px-5 py-2.5 text-sm font-bold text-white transition hover:opacity-90"
                 >
                   Mark as resolved
+                </button>
+              )}
+              {ticket.stored && (
+                <button
+                  type="button"
+                  onClick={refreshTicket}
+                  className="rounded-full border border-slate-300 bg-white px-5 py-2.5 text-sm font-bold text-navy transition hover:border-electric hover:text-electric"
+                >
+                  Refresh status
                 </button>
               )}
               <button
@@ -832,6 +999,8 @@ function SupportDemo() {
                 onClick={() => {
                   setTicket(null);
                   setIssue("");
+                  setName("");
+                  setEmail("");
                 }}
                 className="rounded-full border border-slate-300 bg-white px-5 py-2.5 text-sm font-bold text-navy transition hover:border-electric hover:text-electric"
               >
@@ -840,23 +1009,53 @@ function SupportDemo() {
             </div>
           </div>
         ) : (
-          <form className="mt-3 flex flex-col gap-3 sm:flex-row" onSubmit={createTicket}>
-            <label htmlFor="support-issue" className="sr-only">
-              Describe your issue
-            </label>
-            <input
-              id="support-issue"
-              value={issue}
-              onChange={(e) => setIssue(e.target.value)}
-              placeholder="e.g. I cannot log in to my account"
-              className="flex-1 rounded-full border border-slate-300 bg-white px-4 py-2.5 text-sm text-navy outline-none focus:border-teal"
-            />
-            <button
-              type="submit"
-              className="rounded-full bg-electric px-6 py-2.5 text-sm font-bold text-white transition hover:bg-electric-dark"
-            >
-              Create ticket
-            </button>
+          <form className="mt-3 space-y-3" onSubmit={createTicket}>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className="text-sm font-bold text-navy" htmlFor="support-name">
+                  Your name (optional)
+                </label>
+                <input
+                  id="support-name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. Priya Verma"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
+                />
+              </div>
+              <div>
+                <label className="text-sm font-bold text-navy" htmlFor="support-email">
+                  Your email (optional)
+                </label>
+                <input
+                  id="support-email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="e.g. priya@example.com"
+                  className="mt-1 w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-navy outline-none focus:border-teal"
+                />
+              </div>
+            </div>
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <label htmlFor="support-issue" className="sr-only">
+                Describe your issue
+              </label>
+              <input
+                id="support-issue"
+                value={issue}
+                onChange={(e) => setIssue(e.target.value)}
+                placeholder="e.g. I cannot log in to my account"
+                className="flex-1 rounded-full border border-slate-300 bg-white px-4 py-2.5 text-sm text-navy outline-none focus:border-teal"
+              />
+              <button
+                type="submit"
+                disabled={busy}
+                className="rounded-full bg-electric px-6 py-2.5 text-sm font-bold text-white transition hover:bg-electric-dark disabled:opacity-60"
+              >
+                {busy ? "Creating…" : "Create ticket"}
+              </button>
+            </div>
           </form>
         )}
         {error && (
@@ -1457,10 +1656,57 @@ const MODULES: DemoModule[] = [
 
 export default function LiveDemo() {
   const [active, setActive] = useState(MODULES[0].key);
+  const [status, setStatus] = useState<null | {
+    ai: { configured: boolean; provider: string; mode: "live" | "demo" };
+    db: { configured: boolean };
+  }>(null);
+
+  // Honest status, fetched from the server — never guessed in the UI.
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/ai/status")
+      .then((r) => r.json())
+      .then((data) => {
+        if (!cancelled && data?.ai && data?.db) setStatus(data);
+      })
+      .catch(() => {
+        // Status unknown — the row simply stays hidden; demos still work.
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const current = MODULES.find((m) => m.key === active) ?? MODULES[0];
 
   return (
     <div>
+      {status && (
+        <div
+          className="mb-6 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-2xl border border-slate-200 bg-white px-5 py-3 text-sm shadow-sm"
+          role="status"
+        >
+          <span>
+            <span className="font-bold text-navy">AI: </span>
+            {status.ai.configured ? (
+              <span className="font-bold text-teal-700">● LIVE AI ({status.ai.provider})</span>
+            ) : (
+              <span className="font-bold text-amber-700">NOT CONFIGURED — demo mode</span>
+            )}
+          </span>
+          <span>
+            <span className="font-bold text-navy">Database: </span>
+            {status.db.configured ? (
+              <span className="font-bold text-teal-700">● CONNECTED</span>
+            ) : (
+              <span className="font-bold text-amber-700">NOT CONFIGURED</span>
+            )}
+          </span>
+          <span className="text-xs text-muted">
+            Live AI turns on when an AI key is added in Vercel — nothing here is connected until then.
+          </span>
+        </div>
+      )}
       <div
         className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7"
         role="tablist"
@@ -1499,7 +1745,8 @@ export default function LiveDemo() {
         </div>
         <p className="mt-6 border-t border-slate-200 pt-4 text-xs leading-relaxed text-muted">
           This is a simulated example to show how the service works. Your real setup would use your own fees, timings,
-          FAQs and processes. Nothing you type here is saved or sent anywhere.
+          FAQs and processes. Chat messages go to our server to get a reply; support tickets you raise are saved in
+          our database so the team can follow up. Nothing else you type here is saved or sent anywhere.
         </p>
       </div>
 
