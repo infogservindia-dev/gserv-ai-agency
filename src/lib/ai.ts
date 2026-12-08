@@ -1,29 +1,39 @@
 /**
- * Secure server-side AI integration layer (Phase 1).
+ * Secure server-side AI integration layer (Phase 1, hardened).
  *
  * SERVER ONLY — never import this file from a client component.
  * API keys come only from environment variables (never hardcoded,
  * never sent to the browser):
- *   AI_PROVIDER — "openai" | "gemini" | "none" (default "none")
- *   AI_API_KEY  — provider API key (server-only env var)
- *   AI_MODEL    — optional model override
- *   OPENAI_BASE_URL — optional OpenAI-compatible base URL (for
- *                     compatible providers; defaults to api.openai.com)
+ *   GEMINI_API_KEY — Google Gemini API key (server-only env var).
+ *                    This is the primary key the chat reads.
+ *   AI_API_KEY     — legacy fallback, used ONLY when GEMINI_API_KEY
+ *                    is unset. Kept so the existing Vercel setting
+ *                    keeps working until GEMINI_API_KEY is added.
+ *   AI_PROVIDER    — "openai" | "gemini" | "none" (default: "gemini"
+ *                    when a Gemini key is present, else "none")
+ *   AI_MODEL       — optional model override (default for Gemini:
+ *                    gemini-3.5-flash-lite)
+ *   OPENAI_BASE_URL — optional OpenAI-compatible base URL
  *
  * Providers are called with plain fetch — no new paid SDKs.
  *   - "openai": OpenAI-compatible chat completions endpoint.
- *   - "gemini": Google Gemini generateContent endpoint.
- *   - "none" (or missing key): DEMO MODE — the caller gets the canned
- *     demo reply instead. The frontend keeps working and the mode badge
- *     shows DEMO MODE. Never pretend live AI is connected.
+ *   - "gemini": Google Gemini generateContent endpoint
+ *     (generativelanguage.googleapis.com).
  *
- * Usage logging: every call is logged to the server console and, on a
- * best-effort basis, to the ai_usage_logs table (service-role insert).
- * Logging must NEVER fail the reply.
+ * HONEST ERRORS, NO FAKE REPLIES: this layer NEVER returns a canned
+ * or hardcoded reply for chat. When no key is configured, or the
+ * provider fails (timeout / rate limit / 5xx / bad key), it throws an
+ * AiError and the API route answers with an honest HTTP 502/503 error
+ * instead of pretending an AI answer was generated. The old canned
+ * demo replies file was deleted — no fallback text exists anywhere
+ * in the chat path.
+ *
+ * Proof of a real Gemini call: every provider attempt logs one line
+ * with model, HTTP status and latency (never the key, never prompt
+ * or response content). Usage is also logged to ai_usage_logs.
  */
 
 import { buildSystemPrompt, getBusiness, type BusinessProfile } from "@/lib/business";
-import { whatsappReply } from "@/lib/demo-replies";
 import { getSupabaseServiceClient, isSupabaseConfigured } from "@/lib/supabase";
 
 export type AiMode = "whatsapp" | "support" | "email" | "social";
@@ -42,10 +52,32 @@ export type AiStatus = {
 export type AiChatMessage = { role: "user" | "assistant"; content: string };
 
 export type AiChatResult = {
-  mode: "live" | "demo";
+  mode: "live";
   reply: string;
   provider: AiProvider;
 };
+
+/**
+ * Classified AI failure. The API route maps `kind` to an honest HTTP
+ * error — the chat never falls back to a canned reply.
+ *   not_configured — no usable API key is set
+ *   timeout        — the provider did not answer within the timeout
+ *   rate_limited   — the provider answered 429 (quota/rate limit)
+ *   auth           — the provider answered 401/403 (bad/revoked key)
+ *   unavailable    — any other provider error (5xx, empty reply, …)
+ */
+export type AiErrorKind = "not_configured" | "timeout" | "rate_limited" | "auth" | "unavailable";
+
+export class AiError extends Error {
+  readonly kind: AiErrorKind;
+  readonly providerStatus?: number;
+  constructor(kind: AiErrorKind, message: string, providerStatus?: number) {
+    super(message);
+    this.name = "AiError";
+    this.kind = kind;
+    this.providerStatus = providerStatus;
+  }
+}
 
 export type AiUsageEntry = {
   at: string;
@@ -64,21 +96,74 @@ export function getAiUsageLog(): AiUsageEntry[] {
   return [...usageLog].reverse();
 }
 
+/**
+ * The provider API key, server-side only.
+ * GEMINI_API_KEY is the primary key. AI_API_KEY is kept ONLY as a
+ * legacy fallback while the Vercel setting is migrated — if both are
+ * set, GEMINI_API_KEY wins. The returned value is never sent to the
+ * browser; it is used only in server-side fetch calls.
+ */
+function getApiKey(): string {
+  return (process.env.GEMINI_API_KEY?.trim() || process.env.AI_API_KEY?.trim() || "");
+}
+
 function getProvider(): AiProvider {
-  const raw = (process.env.AI_PROVIDER ?? "none").trim().toLowerCase();
+  const raw = (process.env.AI_PROVIDER ?? "").trim().toLowerCase();
   if (raw === "openai" || raw === "gemini") return raw;
-  return "none";
+  // No explicit provider: a Gemini key means Gemini.
+  return getApiKey().length > 0 ? "gemini" : "none";
 }
 
 function defaultModel(provider: AiProvider): string {
   if (provider === "openai") return "gpt-4o-mini";
-  if (provider === "gemini") return "gemini-2.0-flash";
+  if (provider === "gemini") return "gemini-3.5-flash-lite";
   return "";
+}
+
+/** Map a provider HTTP failure to an AiError kind (never leaks details). */
+function classifyProviderError(status: number, bodyText: string): AiError {
+  if (status === 401 || status === 403) {
+    return new AiError("auth", "AI is not configured correctly. Please contact the team.", status);
+  }
+  if (status === 429) {
+    return new AiError(
+      "rate_limited",
+      "The AI service is busy right now (rate limit). Please try again in a few minutes.",
+      status
+    );
+  }
+  if (status >= 500) {
+    return new AiError("unavailable", "The AI service is unavailable right now. Please try again in a few minutes.", status);
+  }
+  return new AiError(
+    "unavailable",
+    "The AI service could not answer right now. Please try again in a few minutes.",
+    status
+  );
+}
+
+/**
+ * One log line per Gemini/OpenAI call attempt — the proof a real
+ * provider request happened. Records only model, HTTP status and
+ * latency. Never the key, never prompt or response content.
+ */
+function logProviderCall(args: {
+  provider: AiProvider;
+  model: string;
+  httpStatus: number | "timeout" | "network";
+  durationMs: number;
+}): void {
+  console.log("GServ AI provider call", {
+    provider: args.provider,
+    model: args.model,
+    httpStatus: args.httpStatus,
+    durationMs: args.durationMs,
+  });
 }
 
 export function getAiStatus(): AiStatus {
   const provider = getProvider();
-  const apiKey = process.env.AI_API_KEY?.trim() ?? "";
+  const apiKey = getApiKey();
   const configured = provider !== "none" && apiKey.length > 0;
   return {
     configured,
@@ -137,12 +222,13 @@ async function callOpenAI(
   const base = (process.env.OPENAI_BASE_URL?.trim() || "https://api.openai.com/v1").replace(/\/$/, "");
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const startedAt = Date.now();
   try {
     const res = await fetch(`${base}/chat/completions`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${process.env.AI_API_KEY}`,
+        Authorization: `Bearer ${getApiKey()}`,
       },
       body: JSON.stringify({
         model,
@@ -156,16 +242,25 @@ async function callOpenAI(
       }),
       signal: controller.signal,
     });
+    logProviderCall({ provider: "openai", model, httpStatus: res.status, durationMs: Date.now() - startedAt });
     if (!res.ok) {
-      const text = await res.text().catch(() => "");
-      throw new Error(`AI provider returned ${res.status}${text ? `: ${text.slice(0, 200)}` : ""}`);
+      await res.text().catch(() => "");
+      throw classifyProviderError(res.status, "");
     }
     const data = (await res.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
     };
     const reply = data.choices?.[0]?.message?.content?.trim();
-    if (!reply) throw new Error("AI provider returned an empty reply");
+    if (!reply) throw new AiError("unavailable", "The AI service returned an empty reply. Please try again.");
     return reply;
+  } catch (err) {
+    if (err instanceof AiError) throw err;
+    if (err instanceof Error && err.name === "AbortError") {
+      logProviderCall({ provider: "openai", model, httpStatus: "timeout", durationMs: Date.now() - startedAt });
+      throw new AiError("timeout", "The AI service took too long to answer. Please try again.");
+    }
+    logProviderCall({ provider: "openai", model, httpStatus: "network", durationMs: Date.now() - startedAt });
+    throw new AiError("unavailable", "The AI service is unavailable right now. Please try again in a few minutes.");
   } finally {
     clearTimeout(timer);
   }
@@ -180,8 +275,12 @@ async function callGemini(
 ): Promise<string> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const startedAt = Date.now();
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(process.env.AI_API_KEY ?? "")}`;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(getApiKey())}`;
+    // Conversation context: the last ≤10 turns are sent as `contents`
+    // (user/model roles) before the new message, so Gemini answers
+    // with the conversation so far in mind.
     const contents = [
       ...history.map((m) => ({
         role: m.role === "assistant" ? "model" : "user",
@@ -199,23 +298,32 @@ async function callGemini(
       }),
       signal: controller.signal,
     });
+    logProviderCall({ provider: "gemini", model, httpStatus: res.status, durationMs: Date.now() - startedAt });
     if (!res.ok) {
-      const text = await res.text().catch(() => "");
-      throw new Error(`AI provider returned ${res.status}${text ? `: ${text.slice(0, 200)}` : ""}`);
+      await res.text().catch(() => "");
+      throw classifyProviderError(res.status, "");
     }
     const data = (await res.json()) as {
       candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
     };
     const reply = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? "").join("").trim();
-    if (!reply) throw new Error("AI provider returned an empty reply");
+    if (!reply) throw new AiError("unavailable", "The AI service returned an empty reply. Please try again.");
     return reply;
+  } catch (err) {
+    if (err instanceof AiError) throw err;
+    if (err instanceof Error && err.name === "AbortError") {
+      logProviderCall({ provider: "gemini", model, httpStatus: "timeout", durationMs: Date.now() - startedAt });
+      throw new AiError("timeout", "The AI service took too long to answer. Please try again.");
+    }
+    logProviderCall({ provider: "gemini", model, httpStatus: "network", durationMs: Date.now() - startedAt });
+    throw new AiError("unavailable", "The AI service is unavailable right now. Please try again in a few minutes.");
   } finally {
     clearTimeout(timer);
   }
 }
 
 export type AiTextResult = {
-  mode: "live" | "demo";
+  mode: "live";
   text: string;
   provider: AiProvider;
 };
@@ -249,7 +357,7 @@ export async function generateAiText(args: {
       replyChars: 0,
       error: "AI is not configured",
     });
-    throw new Error("AI is not configured");
+    throw new AiError("not_configured", "AI is not configured");
   }
 
   const model = status.model ?? defaultModel(status.provider);
@@ -297,18 +405,24 @@ export async function generateAiReply(args: {
   const history = (args.history ?? []).slice(-10);
   const status = getAiStatus();
 
+  // No key configured: honest error, NEVER a canned demo reply.
+  // The API route turns this into HTTP 503 and the chat shows the
+  // error instead of pretending an AI answer was generated.
   if (!status.configured) {
-    const reply = whatsappReply(args.message);
     await logUsage({
       at: new Date().toISOString(),
       businessId: business.businessId,
       mode: args.mode,
       provider: "none",
-      ok: true,
+      ok: false,
       promptChars: args.message.length,
-      replyChars: reply.length,
+      replyChars: 0,
+      error: "AI is not configured",
     });
-    return { mode: "demo", reply, provider: "none" };
+    throw new AiError(
+      "not_configured",
+      "AI is not set up yet. Please try again later, or contact the team."
+    );
   }
 
   const model = status.model ?? defaultModel(status.provider);

@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { generateAiReply, type AiChatMessage } from "@/lib/ai";
-import { whatsappReply } from "@/lib/demo-replies";
+import { AiError, generateAiReply, type AiChatMessage } from "@/lib/ai";
 import { getClientIp, isAiRateLimited } from "@/lib/rate-limit";
 
 function clean(v: unknown): string {
@@ -21,11 +20,12 @@ function isValidMode(v: unknown): v is "whatsapp" | "support" {
  *
  * - 10 requests / 10 min per IP (429 beyond).
  * - No key is ever sent to or read from the client.
- * - Demo mode (no AI provider configured): returns the canned demo
- *   reply with mode "demo" — the frontend keeps working.
- * - Live mode: returns the provider reply with mode "live".
- * - If the provider fails, returns the demo reply with mode "demo"
- *   and aiUnavailable: true — the chat never breaks.
+ * - Live mode only: the reply always comes from a real Gemini/OpenAI
+ *   call. There is NO canned fallback reply in this route.
+ * - When Gemini is unavailable, slow, rate-limited, or not
+ *   configured, this route answers with an honest HTTP 503 error
+ *   ({ ok: false, error }) and the chat shows that error instead of
+ *   pretending an AI answer was generated.
  */
 export async function POST(request: Request) {
   const startedAt = Date.now();
@@ -81,15 +81,19 @@ export async function POST(request: Request) {
     });
     return NextResponse.json({ ok: true, mode: result.mode, reply: result.reply, provider: result.provider });
   } catch (err) {
-    // Provider failed (timeout / API error): fall back to the demo reply
-    // so the chat keeps working, and tell the frontend to show the note.
-    console.error("GServ AI chat provider failed", err instanceof Error ? err.message : err);
-    return NextResponse.json({
-      ok: true,
-      mode: "demo",
-      reply: whatsappReply(message),
-      provider: "none",
-      aiUnavailable: true,
-    });
+    // Honest error, never a canned reply. Map the classified AiError
+    // to a user-facing message; unknown errors get the generic 503.
+    if (err instanceof AiError) {
+      console.error("GServ AI chat failed", { kind: err.kind, providerStatus: err.providerStatus });
+      return NextResponse.json(
+        { ok: false, error: err.message, code: err.kind },
+        { status: 503 }
+      );
+    }
+    console.error("GServ AI chat failed", err instanceof Error ? err.message : err);
+    return NextResponse.json(
+      { ok: false, error: "The AI service is unavailable right now. Please try again in a few minutes.", code: "unavailable" },
+      { status: 503 }
+    );
   }
 }

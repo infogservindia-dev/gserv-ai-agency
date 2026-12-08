@@ -3,7 +3,6 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { SERVICES } from "@/lib/data";
-import { whatsappReply } from "@/lib/demo-replies";
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                         */
@@ -119,8 +118,8 @@ type AiChatResponse = {
   ok?: boolean;
   mode?: AiMode;
   reply?: string;
-  aiUnavailable?: boolean;
   error?: string;
+  code?: string;
 };
 
 /** POST a chat message to the server-side AI route. Returns null on transport failure. */
@@ -207,14 +206,19 @@ function WhatsAppDemo() {
       timers.current.push(t);
       return;
     }
-    // Real path: server-side AI (live when a provider key is configured,
-    // demo reply otherwise). Any failure falls back to the canned reply.
+    // Real path: server-side AI only. There is NO canned fallback —
+    // if Gemini is unavailable the server returns an honest error
+    // and we show that error instead of a fake AI answer.
     const data = await askAi({ mode: "whatsapp", message: q, history: updated });
-    const reply =
-      data?.ok && data.reply ? data.reply : whatsappReply(q);
-    if (data?.ok && data.mode) setAiMode(data.mode);
-    if (!data || data.aiUnavailable) setAiNote("AI unavailable — showing demo reply.");
-    setMessages((m) => [...m, { from: "ai", text: reply }]);
+    if (data?.ok && data.reply) {
+      if (data.mode) setAiMode(data.mode);
+      setMessages((m) => [...m, { from: "ai", text: data.reply as string }]);
+    } else {
+      const errorText =
+        data?.error || "The AI service is unavailable right now. Please try again in a few minutes.";
+      setAiNote(errorText);
+      setMessages((m) => [...m, { from: "ai", text: `Sorry — ${errorText}` }]);
+    }
     setTyping(false);
   };
 
@@ -1117,7 +1121,9 @@ type StoredTicket = {
 
 function SupportDemo() {
   const [open, setOpen] = useState(0);
-  const [answer, setAnswer] = useState(SUPPORT_FAQ[0].a);
+  const [answer, setAnswer] = useState(
+    "Tap a question above and the AI assistant will answer it here. If the AI service is unavailable, you will see a clear error instead of an answer."
+  );
   const [answering, setAnswering] = useState(false);
   const [aiMode, setAiMode] = useState<AiMode>("demo");
   const [issue, setIssue] = useState("");
@@ -1129,7 +1135,9 @@ function SupportDemo() {
 
   const reset = () => {
     setOpen(0);
-    setAnswer(SUPPORT_FAQ[0].a);
+    setAnswer(
+      "Tap a question above and the AI assistant will answer it here. If the AI service is unavailable, you will see a clear error instead of an answer."
+    );
     setAnswering(false);
     setIssue("");
     setName("");
@@ -1139,8 +1147,9 @@ function SupportDemo() {
     setBusy(false);
   };
 
-  // Tap a question: ask the server-side AI (live when configured,
-  // canned FAQ answer in demo mode). Any failure shows the canned answer.
+  // Tap a question: ask the server-side AI (live when configured).
+  // No canned fallback — if Gemini is unavailable, show the honest
+  // error instead of pretending an AI answer was generated.
   const askQuestion = async (i: number) => {
     setOpen(i);
     setAnswering(true);
@@ -1149,7 +1158,7 @@ function SupportDemo() {
       setAnswer(data.reply);
       if (data.mode) setAiMode(data.mode);
     } else {
-      setAnswer(SUPPORT_FAQ[i].a);
+      setAnswer(data?.error || "The AI service is unavailable right now. Please try again in a few minutes.");
     }
     setAnswering(false);
   };

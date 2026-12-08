@@ -11,8 +11,10 @@ import { isSupabaseConfigured } from "@/lib/supabase";
  * GET /api/ai/status — honest integration status for the /live-demo
  * status row. Reports ONLY whether things are configured — never any
  * key value, never a "connected" claim that has not been verified:
- *   ai: { configured, provider, mode: "live" | "demo" }
+ *   ai: { configured, provider, model, mode: "live" | "demo" }
  *   db: { configured }  (Supabase env vars present)
+ * configured is true only when a real key (GEMINI_API_KEY, or the
+ * legacy AI_API_KEY fallback) is set; mode is "live" only then.
  * The frontend shows "NOT CONFIGURED — demo mode" until a provider key
  * is actually set in Vercel.
  */
@@ -23,6 +25,7 @@ export async function GET() {
     ai: {
       configured: ai.configured,
       provider: ai.provider,
+      model: ai.model,
       mode: ai.mode,
     },
     db: { configured: isSupabaseConfigured() },
