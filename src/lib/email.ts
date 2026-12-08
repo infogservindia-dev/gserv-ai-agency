@@ -48,6 +48,49 @@ function plainTextBody(e: EnquiryNotification): string {
   ].join("\n");
 }
 
+export type DraftEmail = {
+  to: string;
+  subject: string;
+  body: string;
+};
+
+/**
+ * Send an approved admin email draft via Resend (Phase 3).
+ * Sends ONLY to the single address passed in `to` — never to any other
+ * address. Requires RESEND_API_KEY; without it, returns
+ * { sent: false, reason: "not-configured" } and sends nothing.
+ * The caller (admin send route) records the outcome on the draft.
+ */
+export async function sendDraftEmail(draft: DraftEmail): Promise<SendResult> {
+  const apiKey = process.env.RESEND_API_KEY;
+
+  // Disabled by default: without the key, send nothing.
+  if (!apiKey) {
+    return { sent: false, reason: "not-configured" };
+  }
+
+  try {
+    const resend = new Resend(apiKey);
+    const { data, error } = await resend.emails.send({
+      from: "GServ AI <onboarding@resend.dev>",
+      to: [draft.to],
+      subject: draft.subject,
+      text: draft.body,
+    });
+    if (error) {
+      console.error("GServ AI draft email failed", error.message);
+      return { sent: false, reason: "failed", error: error.message };
+    }
+    return { sent: true, id: data?.id ?? "" };
+  } catch (err) {
+    console.error("GServ AI draft email failed", err);
+    return {
+      sent: false,
+      reason: "failed",
+      error: err instanceof Error ? err.message : "Unknown error",
+    };
+  }
+}
 export async function sendEnquiryNotification(
   enquiry: EnquiryNotification
 ): Promise<SendResult> {

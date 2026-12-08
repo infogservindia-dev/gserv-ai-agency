@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSupabaseServiceClient, isSupabaseConfigured } from "@/lib/supabase";
 import { getClientIp, isAiRateLimited } from "@/lib/rate-limit";
+import { runWorkflows } from "@/lib/workflows";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -176,6 +177,21 @@ export async function POST(request: Request) {
         { ok: false, error: "We could not save your booking. Please try again." },
         { status: 500 }
       );
+    }
+    // Phase 3 — workflow hooks (best-effort): a workflow failure must
+    // never change this response.
+    try {
+      await runWorkflows("new_booking", {
+        appointmentId: data.id,
+        reference: data.reference,
+        name,
+        email,
+        service,
+        slot_date: data.slot_date,
+        slot_time: data.slot_time,
+      });
+    } catch (err) {
+      console.error("GServ AI booking workflows failed", err);
     }
     return NextResponse.json({ ok: true, mode: "live", stored: true, appointment: publicAppointment(data) });
   } catch (err) {

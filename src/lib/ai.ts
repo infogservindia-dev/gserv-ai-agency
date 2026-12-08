@@ -26,7 +26,10 @@ import { buildSystemPrompt, getBusiness, type BusinessProfile } from "@/lib/busi
 import { whatsappReply } from "@/lib/demo-replies";
 import { getSupabaseServiceClient, isSupabaseConfigured } from "@/lib/supabase";
 
-export type AiMode = "whatsapp" | "support";
+export type AiMode = "whatsapp" | "support" | "email" | "social";
+// "email" | "social" are server-internal only (AI drafting for Phase 3).
+// The public /api/ai/chat route still validates mode whatsapp|support
+// only — see src/app/api/ai/chat/route.ts isValidMode().
 export type AiProvider = "openai" | "gemini" | "none";
 
 export type AiStatus = {
@@ -211,15 +214,81 @@ async function callGemini(
   }
 }
 
+export type AiTextResult = {
+  mode: "live" | "demo";
+  text: string;
+  provider: AiProvider;
+};
+
 /**
- * Generate a reply. In demo mode (no provider/key) returns the canned
- * demo reply. In live mode calls the configured provider with an 8s
- * timeout; on ANY provider failure it throws, and the caller falls back
- * to the demo reply with an "AI unavailable" note (the request itself
- * still succeeds — the chat must never break).
+ * Generate draft text (email or social caption) with live AI.
+ *
+ * Unlike generateAiReply, this NEVER returns canned demo text: when no
+ * provider/key is configured it throws Error("AI is not configured"),
+ * and the caller decides the fallback (the admin draft routes answer
+ * 503). On a provider failure it also throws, after logging the failure.
+ * Usage is logged with the purpose ("email" | "social") as the mode.
  */
+export async function generateAiText(args: {
+  purpose: "email" | "social";
+  systemPrompt: string;
+  userPrompt: string;
+  businessId?: string;
+}): Promise<AiTextResult> {
+  const businessId = args.businessId?.trim() || "gserv-ai";
+  const status = getAiStatus();
+
+  if (!status.configured) {
+    await logUsage({
+      at: new Date().toISOString(),
+      businessId,
+      mode: args.purpose,
+      provider: "none",
+      ok: false,
+      promptChars: args.userPrompt.length,
+      replyChars: 0,
+      error: "AI is not configured",
+    });
+    throw new Error("AI is not configured");
+  }
+
+  const model = status.model ?? defaultModel(status.provider);
+  try {
+    const text =
+      status.provider === "gemini"
+        ? await callGemini(model, args.systemPrompt, [], args.userPrompt, 8000)
+        : await callOpenAI(model, args.systemPrompt, [], args.userPrompt, 8000);
+    await logUsage({
+      at: new Date().toISOString(),
+      businessId,
+      mode: args.purpose,
+      provider: status.provider,
+      ok: true,
+      promptChars: args.userPrompt.length,
+      replyChars: text.length,
+    });
+    return { mode: "live", text, provider: status.provider };
+  } catch (err) {
+    const errorMsg = err instanceof Error ? err.message : "AI request failed";
+    await logUsage({
+      at: new Date().toISOString(),
+      businessId,
+      mode: args.purpose,
+      provider: status.provider,
+      ok: false,
+      promptChars: args.userPrompt.length,
+      replyChars: 0,
+      error: errorMsg,
+    });
+    throw err;
+  }
+}
+
 export async function generateAiReply(args: {
-  mode: AiMode;
+  // Chat only: "whatsapp" | "support" (the /api/ai/chat route validates
+  // this). The wider AiMode ("email" | "social") is for generateAiText
+  // usage logging only and never reaches buildSystemPrompt.
+  mode: "whatsapp" | "support";
   businessId?: string;
   message: string;
   history?: AiChatMessage[];

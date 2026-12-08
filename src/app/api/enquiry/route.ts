@@ -6,6 +6,7 @@ import {
 } from "@/lib/supabase";
 import { getClientIp, isRateLimited, normaliseMobile } from "@/lib/rate-limit";
 import { sendEnquiryNotification } from "@/lib/email";
+import { runWorkflows } from "@/lib/workflows";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 // Indian mobile: 10 digits starting 6-9, optional +91 / 91 / 0 prefix
@@ -124,16 +125,20 @@ export async function POST(request: Request) {
         }
       }
 
-      const { error } = await supabase.from("enquiries").insert({
-        customer_name: name,
-        business_name: businessName,
-        mobile_number: mobile,
-        email,
-        business_type: businessType,
-        interested_service: service,
-        message,
-        status: "New",
-      });
+      const { data: inserted, error } = await supabase
+        .from("enquiries")
+        .insert({
+          customer_name: name,
+          business_name: businessName,
+          mobile_number: mobile,
+          email,
+          business_type: businessType,
+          interested_service: service,
+          message,
+          status: "New",
+        })
+        .select("id")
+        .single();
       if (error) {
         console.error("GServ AI enquiry insert failed", error.message);
         log("insert-failed", 500, error.message);
@@ -141,6 +146,20 @@ export async function POST(request: Request) {
           { ok: false, error: "We could not save your enquiry. Please try again." },
           { status: 500 }
         );
+      }
+      // --- Phase 3: workflow hooks (best-effort) ---
+      // The enquiry is already saved at this point. A workflow failure
+      // must NEVER turn this success response into an error.
+      try {
+        await runWorkflows("new_enquiry", {
+          enquiryId: inserted?.id ?? null,
+          customerName: name,
+          businessName: businessName,
+          email,
+          interestedService: service,
+        });
+      } catch (err) {
+        console.error("GServ AI enquiry workflows failed", err);
       }
     } catch (err) {
       console.error("GServ AI enquiry insert failed", err);

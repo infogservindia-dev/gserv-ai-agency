@@ -37,6 +37,22 @@ function ResetButton({ onReset, label = "Reset demo" }: { onReset: () => void; l
   );
 }
 
+/* Honest note used by the simulated tabs: the real functionality lives
+   in the admin dashboard; this page only shows a labelled simulation. */
+function AdminNote({ children }: { children: string }) {
+  return (
+    <div className="mt-5 rounded-2xl border border-slate-200 bg-mist p-4">
+      <p className="text-sm leading-relaxed text-navy">{children}</p>
+      <Link
+        href="/admin"
+        className="mt-3 inline-block rounded-full bg-navy px-5 py-2 text-xs font-bold text-white transition hover:bg-navy-dark"
+      >
+        Open admin dashboard
+      </Link>
+    </div>
+  );
+}
+
 function CopyButton({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   return (
@@ -1579,6 +1595,10 @@ function SocialDemo() {
           </div>
         </div>
       )}
+      <AdminNote>
+        Want to save drafts like this for real? Drafts are created and scheduled in the admin dashboard — nothing is
+        ever posted automatically.
+      </AdminNote>
     </div>
   );
 }
@@ -1754,6 +1774,10 @@ function EmailDemo() {
           )}
         </div>
       )}
+      <AdminNote>
+        Real email drafts are written by AI, reviewed and approved in the admin dashboard — nothing is sent until you
+        approve it.
+      </AdminNote>
     </div>
   );
 }
@@ -1910,6 +1934,10 @@ function WorkflowDemo() {
           ✓ Workflow complete (simulated) — {trigger.toLowerCase()} → {action.toLowerCase()}. No real message was sent.
         </p>
       )}
+      <AdminNote>
+        Real workflows run automatically when a lead, booking or enquiry arrives — create and manage them in the admin
+        dashboard.
+      </AdminNote>
     </div>
   );
 }
@@ -2061,8 +2089,9 @@ export default function LiveDemo() {
         </div>
         <p className="mt-6 border-t border-slate-200 pt-4 text-xs leading-relaxed text-muted">
           Chat messages go to our server to get a reply; support tickets, leads and appointments you submit are saved
-          in our database so the team can follow up. The other modules (social media, email, workflow) are simulated
-          examples — nothing there is saved or sent anywhere.
+          live in our database so the team can follow up. Email drafts, social drafts and workflows are now real in
+          the admin dashboard — the three tabs on this page show a clearly-labelled simulation for visitors, and
+          nothing there is saved or sent.
         </p>
       </div>
 

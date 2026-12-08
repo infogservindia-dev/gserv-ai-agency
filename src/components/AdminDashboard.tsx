@@ -18,6 +18,8 @@ import {
   type TicketStatus,
 } from "@/lib/admin";
 
+import { EmailTab, SocialTab, WorkflowsTab } from "@/components/AdminPhase3Tabs";
+
 const inputCls =
   "rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-ink outline-none transition placeholder:text-slate-400 focus:border-electric focus:ring-2 focus:ring-electric/20";
 
@@ -82,7 +84,7 @@ export default function AdminDashboard({
   adminEmail: string | null;
 }) {
   const router = useRouter();
-  const [tab, setTab] = useState<"overview" | "enquiries" | "leads" | "appointments" | "tickets">("overview");
+  const [tab, setTab] = useState<"overview" | "enquiries" | "leads" | "appointments" | "tickets" | "email" | "social" | "workflows">("overview");
   const [enquiries, setEnquiries] = useState<Enquiry[]>(initialEnquiries);
   const [total, setTotal] = useState(initialTotal);
   const [q, setQ] = useState("");
@@ -200,7 +202,7 @@ export default function AdminDashboard({
 
       {/* Tabs */}
       <div className="mt-6 flex flex-wrap gap-2" role="tablist" aria-label="Admin sections">
-        {(["overview", "enquiries", "leads", "appointments", "tickets"] as const).map((t) => (
+        {(["overview", "enquiries", "leads", "appointments", "tickets", "email", "social", "workflows"] as const).map((t) => (
           <button
             key={t}
             type="button"
@@ -354,6 +356,9 @@ export default function AdminDashboard({
       {tab === "leads" && <LeadsTab />}
       {tab === "appointments" && <AppointmentsTab />}
       {tab === "tickets" && <TicketsTab />}
+      {tab === "email" && <EmailTab />}
+      {tab === "social" && <SocialTab />}
+      {tab === "workflows" && <WorkflowsTab />}
     </section>
   );
 }
@@ -371,6 +376,10 @@ type StatsResponse = {
     ticketsOpen: number;
     aiCallsTotal: number;
     aiCallsLast7Days: number;
+    emailDrafts?: number;
+    emailSent?: number;
+    socialDrafts?: number;
+    workflows?: number;
   };
   ai?: { configured: boolean; provider: string; mode: "live" | "demo" };
   db?: { configured: boolean };
@@ -400,6 +409,11 @@ function OverviewTab() {
     { label: "AI calls (total)", value: s?.aiCallsTotal ?? 0 },
     { label: "AI calls (last 7 days)", value: s?.aiCallsLast7Days ?? 0 },
   ];
+  // Phase 3 counts — only shown when the backend returns them.
+  if (s?.emailDrafts !== undefined) cards.push({ label: "Email drafts", value: s.emailDrafts });
+  if (s?.emailSent !== undefined) cards.push({ label: "Emails sent", value: s.emailSent });
+  if (s?.socialDrafts !== undefined) cards.push({ label: "Social drafts", value: s.socialDrafts });
+  if (s?.workflows !== undefined) cards.push({ label: "Workflows enabled", value: s.workflows });
 
   return (
     <div>
@@ -1230,3 +1244,4 @@ function TicketsTab() {
     </div>
   );
 }
+

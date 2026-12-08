@@ -102,3 +102,110 @@ export type SupportTicket = {
   created_at: string;
   updated_at: string;
 };
+
+// ---------------------------------------------------------------------
+// Phase 3 — email drafts, social drafts, workflows, workflow runs.
+// ---------------------------------------------------------------------
+
+export const EMAIL_DRAFT_STATUSES = ["Draft", "Approved", "Sent", "Failed"] as const;
+
+export type EmailDraftStatus = (typeof EMAIL_DRAFT_STATUSES)[number];
+
+export function isValidEmailDraftStatus(value: unknown): value is EmailDraftStatus {
+  return typeof value === "string" && (EMAIL_DRAFT_STATUSES as readonly string[]).includes(value);
+}
+
+/** One row of public.email_drafts, as returned by the admin API. */
+export type EmailDraft = {
+  id: string;
+  business_id: string;
+  subject: string;
+  body: string;
+  audience: string;
+  topic: string;
+  status: EmailDraftStatus;
+  sent_to: string;
+  resend_id: string;
+  error: string;
+  created_at: string;
+  updated_at: string;
+};
+
+export const SOCIAL_PLATFORMS = ["Instagram", "Facebook", "LinkedIn", "X"] as const;
+
+export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number];
+
+export function isValidSocialPlatform(value: unknown): value is SocialPlatform {
+  return typeof value === "string" && (SOCIAL_PLATFORMS as readonly string[]).includes(value);
+}
+
+export const SOCIAL_DRAFT_STATUSES = ["Draft", "Scheduled", "Posted", "Deleted"] as const;
+
+export type SocialDraftStatus = (typeof SOCIAL_DRAFT_STATUSES)[number];
+
+export function isValidSocialDraftStatus(value: unknown): value is SocialDraftStatus {
+  return typeof value === "string" && (SOCIAL_DRAFT_STATUSES as readonly string[]).includes(value);
+}
+
+/** One row of public.social_drafts, as returned by the admin API. */
+export type SocialDraft = {
+  id: string;
+  business_id: string;
+  platform: SocialPlatform;
+  caption: string;
+  hashtags: string;
+  scheduled_date: string | null;
+  status: SocialDraftStatus;
+  created_at: string;
+  updated_at: string;
+};
+
+export const WORKFLOW_TRIGGERS = ["new_lead", "new_booking", "new_enquiry"] as const;
+
+export type WorkflowTrigger = (typeof WORKFLOW_TRIGGERS)[number];
+
+export function isValidWorkflowTrigger(value: unknown): value is WorkflowTrigger {
+  return typeof value === "string" && (WORKFLOW_TRIGGERS as readonly string[]).includes(value);
+}
+
+export const WORKFLOW_ACTIONS = ["create_email_draft", "mark_lead_contacted"] as const;
+
+export type WorkflowAction = (typeof WORKFLOW_ACTIONS)[number];
+
+export function isValidWorkflowAction(value: unknown): value is WorkflowAction {
+  return typeof value === "string" && (WORKFLOW_ACTIONS as readonly string[]).includes(value);
+}
+
+/** One row of public.workflows, as returned by the admin API. */
+export type WorkflowRule = {
+  id: string;
+  business_id: string;
+  name: string;
+  trigger: WorkflowTrigger;
+  action: WorkflowAction;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+};
+
+export const WORKFLOW_RUN_STATUSES = ["Success", "Failed"] as const;
+
+export type WorkflowRunStatus = (typeof WORKFLOW_RUN_STATUSES)[number];
+
+export function isValidWorkflowRunStatus(value: unknown): value is WorkflowRunStatus {
+  return typeof value === "string" && (WORKFLOW_RUN_STATUSES as readonly string[]).includes(value);
+}
+
+/** One row of public.workflow_runs, as returned by the admin API. */
+export type WorkflowRun = {
+  id: string;
+  business_id: string;
+  workflow_id: string | null;
+  trigger_event: WorkflowTrigger;
+  status: WorkflowRunStatus;
+  detail: string;
+  error: string;
+  payload: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+};

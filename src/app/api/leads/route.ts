@@ -3,6 +3,7 @@ import { getSupabaseServiceClient, isSupabaseConfigured } from "@/lib/supabase";
 import { getClientIp, isAiRateLimited, normaliseMobile } from "@/lib/rate-limit";
 import { getAdminSession } from "@/lib/admin-server";
 import { createSupabaseServerClient } from "@/lib/supabase-server";
+import { runWorkflows } from "@/lib/workflows";
 import { isValidLeadStatus } from "@/lib/admin";
 
 function clean(v: unknown): string {
@@ -126,6 +127,19 @@ export async function POST(request: Request) {
         { ok: false, error: "We could not save your details. Please try again." },
         { status: 500 }
       );
+    }
+    // Phase 3 — workflow hooks (best-effort): a workflow failure must
+    // never change this response.
+    try {
+      await runWorkflows("new_lead", {
+        leadId: data.id,
+        name,
+        phone,
+        business_name: businessName,
+        interested_service: interestedService,
+      });
+    } catch (err) {
+      console.error("GServ AI lead workflows failed", err);
     }
     return NextResponse.json({ ok: true, mode: "live", stored: true, lead: publicLead(data) });
   } catch (err) {

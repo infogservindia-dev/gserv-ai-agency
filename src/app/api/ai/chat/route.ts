@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { generateAiReply, type AiChatMessage, type AiMode } from "@/lib/ai";
+import { generateAiReply, type AiChatMessage } from "@/lib/ai";
 import { whatsappReply } from "@/lib/demo-replies";
 import { getClientIp, isAiRateLimited } from "@/lib/rate-limit";
 
@@ -7,7 +7,7 @@ function clean(v: unknown): string {
   return typeof v === "string" ? v.trim().replace(/\s+/g, " ") : "";
 }
 
-function isValidMode(v: unknown): v is AiMode {
+function isValidMode(v: unknown): v is "whatsapp" | "support" {
   return v === "whatsapp" || v === "support";
 }
 
