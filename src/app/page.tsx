@@ -35,6 +35,21 @@ const WHY = [
   { title: "Honest about what is ready", text: "We only describe a service or integration as working once it has actually been built and tested." },
 ];
 
+const COACHING_FACILITIES = [
+  { title: "White label — your own brand", text: "Your institute name, logo and domain on your own website, plus an installable app that carries your institute name on the phone." },
+  { title: "One-click GPS photo attendance", text: "GPS photo attendance for students, teachers and staff — false attendance cannot be created. Subject-wise attendance is included." },
+  { title: "AI Agent that does the work", text: "An AI Agent add-on (₹499/month) that works in chat for the owner — including ready posters and Reels for your institute." },
+  { title: "Free AI Tutor in 13 languages", text: "Students get a free AI Tutor in 13 languages, by voice and text, to clear doubts any time." },
+  { title: "Online admission & fees to you", text: "Students take admission online, and fees are paid directly to the institute owner — never to GServ." },
+  { title: "Hostel management", text: "Add your hostels and seat numbers; hosteller students pick a free seat and it is allotted automatically." },
+  { title: "Salary system with leave rules", text: "Teacher and staff salary with your leave rules — extra absent or leave days are deducted automatically." },
+  { title: "Franchise under your brand", text: "Give franchise centers under your own brand, with your own franchise plans and prices that you control." },
+  { title: "Exams, marksheets & certificates", text: "Online MCQ exams with a question bank, plus marksheets and certificates in your institute's own format with online verification." },
+  { title: "Notes, videos & online classes", text: "Course-wise notes and videos for students, and online classes they can join from their login." },
+  { title: "Permissions & multiple owners", text: "Owner-controlled permissions for teachers and staff, multiple owners, and emails sent in your institute's name." },
+  { title: "Marketing ready in one click", text: "Post text, picture and Reel ready in one click for WhatsApp, Facebook and Instagram — you approve and post." },
+];
+
 export default function Home() {
   return (
     <>
@@ -118,6 +133,27 @@ export default function Home() {
         </div>
         <div className="mt-8 text-center">
           <Link href="/industries" className="font-bold text-electric hover:text-electric-dark">Explore industries →</Link>
+        </div>
+      </section>
+
+      {/* Coaching platform */}
+      <section className="bg-mist" aria-labelledby="coaching-heading">
+        <div className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
+          <div id="coaching-heading"><SectionHeading eyebrow="Our platform" title="GServ AI Coaching Management System" description="A complete management system for coaching institutes — admissions, attendance, fees, exams, hostel, salary and franchise, all under your institute's own name." /></div>
+          <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {COACHING_FACILITIES.map((f) => (
+              <article key={f.title} className="rounded-3xl bg-white p-7 shadow-sm">
+                <span aria-hidden="true" className="text-xl text-teal">✓</span>
+                <h3 className="mt-3 font-heading text-lg font-bold text-navy">{f.title}</h3>
+                <p className="mt-2 text-sm leading-relaxed text-muted">{f.text}</p>
+              </article>
+            ))}
+          </div>
+          <div className="mt-10 rounded-3xl bg-navy p-7 text-center shadow-sm sm:p-10">
+            <p className="font-heading text-xl font-extrabold text-white sm:text-2xl">₹999/month • ₹9,999/year • ₹24,999 one-time</p>
+            <p className="mx-auto mt-3 max-w-2xl text-sm leading-relaxed text-slate-300 sm:text-base">Same facilities in every plan, with a 14-day free trial. AI Agent available as a ₹499/month add-on on any plan.</p>
+            <a href="https://education.gserv.in" target="_blank" rel="noopener noreferrer" className="mt-6 inline-block rounded-full bg-electric px-7 py-3.5 text-sm font-bold text-white shadow-md transition hover:bg-electric-dark">See the Coaching Platform →</a>
+          </div>
         </div>
       </section>
 
